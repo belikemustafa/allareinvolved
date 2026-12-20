@@ -1,0 +1,208 @@
+:root {
+  color-scheme: dark;
+
+  /* Warm Obsidian Studio Canvas (inspired by user screenshots) */
+  --bg-obsidian: #0b0a09;
+  --bg-stage: #141210;
+  --bg-sheet: #191715;
+  --bg-elevated: #23201d;
+  --bg-hover: #2d2925;
+  --border-subtle: rgba(255, 214, 173, 0.14);
+  --border-strong: rgba(255, 198, 143, 0.34);
+
+  /* Signature Warm Peach & Comic Orange */
+  --peach-100: #ffe3c4;
+  --peach-200: #ffcca0;
+  --peach-300: #ffc085;
+  --peach-400: #ffad66;
+  --orange-comic: #ff7a1a;
+  --orange-deep: #d95700;
+  --amber-gold: #ffb84d;
+
+  /* Curated Warm Editorial Game Card Tones */
+  --card-impostor: #ffc48a;
+  --card-tilt: #ffd97d;
+  --card-whoami: #ffb399;
+  --card-hundred: #ffe08a;
+  --card-spectrum: #bae0c2;
+  --card-bluff: #b8d8e8;
+  --card-mostlikely: #f6bfd0;
+
+  /* Ink & Text */
+  --ink-dark: #14110f;
+  --ink-muted: #4b3e35;
+  --text-primary: #fbf6f0;
+  --text-secondary: #cbbeb0;
+  --text-muted: #93867a;
+
+  /* Semantic Status */
+  --ok-bg: #244b32;
+  --ok-fg: #a9f0be;
+  --ok-solid: #3eb867;
+  --warn-bg: #4d3515;
+  --warn-fg: #ffd58c;
+  --danger-bg: #52201d;
+  --danger-fg: #ffb1aa;
+  --danger-solid: #e84b3c;
+
+  /* Typography */
+  --font-display: 'Bricolage Grotesque', system-ui, -apple-system, sans-serif;
+  --font-body: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  /* Tactile Radii & Hard Comic Shadows */
+  --radius-sm: 12px;
+  --radius-md: 18px;
+  --radius-lg: 24px;
+  --radius-xl: 30px;
+  --radius-pill: 999px;
+
+  --shadow-ink-sm: 0 3px 0 #070605;
+  --shadow-ink-md: 0 5px 0 #070605;
+  --shadow-ink-lg: 0 8px 0 #050404;
+  --shadow-card: 0 6px 0 rgba(0, 0, 0, 0.72), 0 14px 32px rgba(0, 0, 0, 0.38);
+
+  /* 24fps Stepped Motion Tokens (1 frame = 41.67ms) */
+  --frame-24: 41.67ms;
+  --step-snap: steps(4, end);
+  --step-pop: steps(6, end);
+  --step-bounce: steps(8, end);
+  --step-flip: steps(10, end);
+  --step-loop: steps(12, end);
+
+  --dur-snap: 167ms;   /* 4 frames @ 24fps */
+  --dur-pop: 250ms;    /* 6 frames @ 24fps */
+  --dur-bounce: 333ms; /* 8 frames @ 24fps */
+  --dur-flip: 417ms;   /* 10 frames @ 24fps */
+}
+
+/* 24fps Stepped Keyframes — compositor-only (transform + opacity) */
+@keyframes popIn24 {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.92) rotate(-1.5deg);
+  }
+  55% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1.03) rotate(0.6deg);
+  }
+  80% {
+    transform: translateY(1px) scale(0.99) rotate(-0.3deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes cardWiggle24 {
+  0% {
+    transform: translateY(0) rotate(-0.8deg);
+  }
+  25% {
+    transform: translateY(-3px) rotate(0.7deg);
+  }
+  50% {
+    transform: translateY(0px) rotate(-0.4deg);
+  }
+  75% {
+    transform: translateY(-2px) rotate(0.9deg);
+  }
+  100% {
+    transform: translateY(0) rotate(-0.8deg);
+  }
+}
+
+@keyframes mascotBoil24 {
+  0% {
+    transform: translate(0px, 0px) rotate(-1.6deg) scale(1, 1);
+  }
+  25% {
+    transform: translate(1px, -3px) rotate(1.2deg) scale(0.98, 1.03);
+  }
+  50% {
+    transform: translate(-1px, 0px) rotate(-1deg) scale(1.03, 0.97);
+  }
+  75% {
+    transform: translate(0px, -2px) rotate(1.6deg) scale(0.99, 1.02);
+  }
+  100% {
+    transform: translate(0px, 0px) rotate(-1.6deg) scale(1, 1);
+  }
+}
+
+@keyframes stampSlam24 {
+  0% {
+    opacity: 0;
+    transform: scale(2.1) rotate(-12deg);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(0.92) rotate(-4deg);
+  }
+  80% {
+    transform: scale(1.05) rotate(-6deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(-5deg);
+  }
+}
+
+@keyframes floatReaction24 {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.6) rotate(-8deg);
+  }
+  18% {
+    opacity: 1;
+    transform: translateY(-10px) scale(1.15) rotate(6deg);
+  }
+  75% {
+    opacity: 1;
+    transform: translateY(-96px) scale(1) rotate(-5deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-136px) scale(0.85) rotate(8deg);
+  }
+}
+
+@keyframes filmSprocket24 {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-28px);
+  }
+}
+
+@keyframes pulseRing24 {
+  0% {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 0.45;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+}
+
+@keyframes cardRevealFlip24 {
+  0% {
+    transform: perspective(700px) rotateY(90deg) scale(0.94);
+    opacity: 0.2;
+  }
+  60% {
+    transform: perspective(700px) rotateY(-8deg) scale(1.03);
+    opacity: 1;
+  }
+  100% {
+    transform: perspective(700px) rotateY(0deg) scale(1);
+    opacity: 1;
+  }
+}
