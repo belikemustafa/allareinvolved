@@ -1,62 +1,64 @@
 import {
   ALL_AVATARS,
-  BLUFF_STARTER_IDEAS,
   BOT_NAMES,
   IMPOSTOR_DECKS,
-  MOST_LIKELY_PROMPTS,
-  ONE_IN_HUNDRED_PROMPTS,
-  SPECTRUM_PAIRS,
+  MOST_LIKELY_CHILL,
+  MOST_LIKELY_NAUGHTY,
   TILT_DECKS,
-  WHO_AM_I_IDENTITIES,
-  type SurveyPrompt
+  WHO_AM_I_IDENTITIES
 } from '../src/data/decks';
 import type {
   ActiveGameState,
   AvatarId,
-  BluffCheckState,
   ChatMessage,
   GameId,
   ImpostorState,
+  MostLikelyPack,
   MostLikelyState,
-  OneInHundredRevealEntry,
-  OneInHundredState,
   Player,
-  PlayStyle,
   RoomSnapshot,
-  SpectrumState,
   TiltItState,
   WhoAmIState
 } from './types';
 
-/* Internal full room state (never sent raw to clients; always sanitized per playerId) */
+export interface InternalMostLikely {
+  kind: 'most-likely';
+  phase: 'vote' | 'reveal';
+  roundNumber: number;
+  pack: MostLikelyPack;
+  prompt: string;
+  isSpicy: boolean;
+  addedBy: string | null;
+  customQueue: { text: string; addedBy: string }[];
+  usedPrompts: string[];
+  votes: Record<string, string>;
+  tallies: Record<string, number>;
+  winnerIds: string[];
+}
+
 export interface InternalImpostor {
   kind: 'impostor';
-  phase: ImpostorState['phase'];
-  mode: 'one-word' | 'qa';
+  phase: 'play' | 'vote' | 'reveal';
   category: string;
   secretWord: string;
   impostorIds: string[];
-  showCategoryHint: boolean;
   roundNumber: number;
-  turnOrder: string[];
-  currentTurnIndex: number;
-  clues: { playerId: string; playerName: string; text: string; spoken: boolean }[];
+  clues: { id: string; playerId: string; playerName: string; text: string }[];
   votes: Record<string, string>;
   accusedId: string | null;
-  impostorGuess: string | null;
   winner: 'group' | 'impostors' | null;
   winReason: string | null;
-  readyIds: string[];
 }
 
 export interface InternalTiltIt {
   kind: 'tilt-it';
-  phase: TiltItState['phase'];
+  phase: 'ready' | 'playing' | 'summary';
   category: string;
   roundDurationSec: number;
   passThePhone: boolean;
   guesserIndex: number;
   deck: string[];
+  customWords: string[];
   currentWord: string | null;
   endsAt: number | null;
   roundResults: { word: string; outcome: 'correct' | 'skip' }[];
@@ -64,86 +66,37 @@ export interface InternalTiltIt {
   roundScore: number;
 }
 
+export interface InternalWhoAmIEntry {
+  id: string;
+  authorId: string;
+  authorName: string;
+  text: string;
+  kind: 'question' | 'clue';
+  replies: Record<string, 'yes' | 'no'>;
+}
+
 export interface InternalWhoAmI {
   kind: 'who-am-i';
-  phase: WhoAmIState['phase'];
-  assignMode: 'auto' | 'custom';
+  phase: 'play' | 'reveal';
   identities: Record<string, string>;
-  customSubmittedIds: string[];
-  turnOrder: string[];
-  currentTurnIndex: number;
-  currentQuestion: WhoAmIState['currentQuestion'];
-  questionLog: WhoAmIState['questionLog'];
-  guesses: Record<string, string>;
+  feed: InternalWhoAmIEntry[];
   solvedIds: string[];
-  scoresAwarded: Record<string, number>;
-}
-
-export interface InternalOneInHundred {
-  kind: 'one-in-hundred';
-  phase: OneInHundredState['phase'];
-  roundNumber: number;
-  prompt: SurveyPrompt;
-  answers: Record<string, string>;
-  revealEntries: OneInHundredRevealEntry[];
-  revealIndex: number;
-}
-
-export interface InternalSpectrum {
-  kind: 'spectrum';
-  phase: SpectrumState['phase'];
-  roundNumber: number;
-  psychicId: string;
-  leftLabel: string;
-  rightLabel: string;
-  target: number;
-  clue: string | null;
-  spokenClue: boolean;
-  guesses: Record<string, number>;
-  pointsAwarded: Record<string, number>;
-}
-
-export interface InternalBluffCheck {
-  kind: 'bluff-check';
-  phase: BluffCheckState['phase'];
-  roundNumber: number;
-  hotSeatId: string;
-  statements: string[];
-  lieIndex: number;
-  votes: Record<string, number>;
-  pointsAwarded: Record<string, number>;
-}
-
-export interface InternalMostLikely {
-  kind: 'most-likely';
-  phase: MostLikelyState['phase'];
-  roundNumber: number;
-  prompt: string;
-  votes: Record<string, string>;
-  tallies: Record<string, number>;
-  winnerIds: string[];
-  pointsAwarded: Record<string, number>;
 }
 
 export type InternalGameState =
+  | InternalMostLikely
   | InternalImpostor
   | InternalTiltIt
-  | InternalWhoAmI
-  | InternalOneInHundred
-  | InternalSpectrum
-  | InternalBluffCheck
-  | InternalMostLikely;
+  | InternalWhoAmI;
 
 export interface InternalRoom {
   roomCode: string;
   targetPlayers: number;
-  playStyle: PlayStyle;
   selectedGame: GameId;
   status: 'lobby' | 'playing';
   players: Player[];
   chat: ChatMessage[];
   activeGame: InternalGameState | null;
-  usedPromptIds: string[];
   roundCounter: number;
 }
 
@@ -151,13 +104,11 @@ export function createEmptyRoom(roomCode: string): InternalRoom {
   return {
     roomCode,
     targetPlayers: 4,
-    playStyle: 'mixed',
-    selectedGame: 'impostor',
+    selectedGame: 'most-likely',
     status: 'lobby',
     players: [],
     chat: [],
     activeGame: null,
-    usedPromptIds: [],
     roundCounter: 0
   };
 }
@@ -185,73 +136,6 @@ export function normalizeText(raw: string): string {
     .trim();
 }
 
-export function scoreOneInHundredEntries(
-  prompt: SurveyPrompt,
-  players: Player[],
-  answers: Record<string, string>
-): OneInHundredRevealEntry[] {
-  const canonicalByPlayer: Record<string, string> = {};
-  const counts: Record<string, number> = {};
-
-  for (const p of players) {
-    const raw = (answers[p.id] ?? '').trim();
-    const norm = normalizeText(raw);
-    const canonical = norm ? (prompt.aliases?.[norm] ?? norm) : '';
-    canonicalByPlayer[p.id] = canonical;
-    if (canonical) {
-      counts[canonical] = (counts[canonical] ?? 0) + 1;
-    }
-  }
-
-  return players.map((p) => {
-    const raw = (answers[p.id] ?? '').trim();
-    const canonical = canonicalByPlayer[p.id];
-    if (!canonical || canonical.length < 2) {
-      return {
-        playerId: p.id,
-        playerName: p.name,
-        answer: raw || '(no answer)',
-        popularity: 100,
-        isDuplicate: false,
-        points: 0
-      };
-    }
-
-    let popularity: number;
-    if (canonical in prompt.answers) {
-      popularity = prompt.answers[canonical];
-    } else {
-      // Partial substring match against known survey answers (e.g. "green apple" -> apple)
-      const matchedKey = Object.keys(prompt.answers).find(
-        (k) => canonical.includes(k) || (canonical.length >= 4 && k.includes(canonical))
-      );
-      if (matchedKey) {
-        popularity = Math.max(1, prompt.answers[matchedKey] - 6);
-      } else {
-        // Creative unlisted valid answer: deterministic rare score 2..9
-        let hash = 0;
-        for (let i = 0; i < canonical.length; i++) {
-          hash = (hash * 31 + canonical.charCodeAt(i)) % 997;
-        }
-        popularity = 2 + (hash % 8);
-      }
-    }
-
-    const isDuplicate = (counts[canonical] ?? 0) > 1;
-    const basePoints = Math.max(0, 100 - popularity);
-    const points = isDuplicate ? Math.floor(basePoints / 2) : basePoints;
-
-    return {
-      playerId: p.id,
-      playerName: p.name,
-      answer: raw,
-      popularity,
-      isDuplicate,
-      points
-    };
-  });
-}
-
 export function addBotToRoom(room: InternalRoom): Player | null {
   if (room.players.length >= 12) return null;
   const usedNames = new Set(room.players.map((p) => p.name));
@@ -276,305 +160,89 @@ export function addBotToRoom(room: InternalRoom): Player | null {
   return bot;
 }
 
-export function startGameInRoom(
-  room: InternalRoom,
-  gameId: GameId,
-  options: Record<string, unknown> = {}
-): string | null {
-  room.selectedGame = gameId;
-  room.roundCounter += 1;
-
-  if (room.players.length < 2) {
-    return 'Invite at least 1 friend or add a bot to start playing!';
+function drawMostLikelyPrompt(
+  pack: MostLikelyPack,
+  usedPrompts: string[],
+  customQueue: { text: string; addedBy: string }[]
+): { prompt: string; isSpicy: boolean; addedBy: string | null } {
+  if (customQueue.length > 0) {
+    const next = customQueue.shift()!;
+    return { prompt: next.text, isSpicy: pack === 'naughty', addedBy: next.addedBy };
   }
 
-  switch (gameId) {
-    case 'impostor': {
-      if (room.players.length < 3) {
-        return 'Impostor needs at least 3 players — invite a friend or tap "+ Add Bot"!';
-      }
-      const categories = Object.keys(IMPOSTOR_DECKS);
-      const requestedCat = typeof options.category === 'string' && IMPOSTOR_DECKS[options.category]
-        ? options.category
-        : pickRandom(categories);
-      const secretWord = pickRandom(IMPOSTOR_DECKS[requestedCat]);
-      const mode: 'one-word' | 'qa' = options.mode === 'qa' ? 'qa' : 'one-word';
-      const numImpostors =
-        options.impostorCount === 2 && room.players.length >= 6 ? 2 : 1;
-      const shuffledIds = shuffle(room.players.map((p) => p.id));
-      const impostorIds = shuffledIds.slice(0, numImpostors);
-      const turnOrder = shuffle(room.players.map((p) => p.id));
+  const pool =
+    pack === 'chill'
+      ? MOST_LIKELY_CHILL.map((p) => ({ text: p, spicy: false }))
+      : pack === 'naughty'
+        ? MOST_LIKELY_NAUGHTY.map((p) => ({ text: p, spicy: true }))
+        : [
+            ...MOST_LIKELY_CHILL.map((p) => ({ text: p, spicy: false })),
+            ...MOST_LIKELY_NAUGHTY.map((p) => ({ text: p, spicy: true }))
+          ];
 
-      room.activeGame = {
-        kind: 'impostor',
-        phase: 'roles',
-        mode,
-        category: requestedCat,
-        secretWord,
-        impostorIds,
-        showCategoryHint: options.showCategoryHint !== false,
-        roundNumber: room.roundCounter,
-        turnOrder,
-        currentTurnIndex: 0,
-        clues: [],
-        votes: {},
-        accusedId: null,
-        impostorGuess: null,
-        winner: null,
-        winReason: null,
-        readyIds: room.players.filter((p) => p.isBot).map((p) => p.id)
-      };
-      break;
-    }
+  const unused = pool.filter((item) => !usedPrompts.includes(item.text));
+  const source = unused.length > 0 ? unused : pool;
+  if (unused.length === 0) usedPrompts.length = 0;
 
-    case 'tilt-it': {
-      const cat =
-        typeof options.category === 'string' && TILT_DECKS[options.category]
-          ? options.category
-          : 'Mix';
-      const duration =
-        typeof options.roundDurationSec === 'number' &&
-        [30, 60, 90].includes(options.roundDurationSec)
-          ? options.roundDurationSec
-          : 60;
-      const passThePhone = Boolean(options.passThePhone);
-      const deck = shuffle(TILT_DECKS[cat]);
-      const prevGuesserIdx =
-        room.activeGame?.kind === 'tilt-it'
-          ? (room.activeGame.guesserIndex + 1) % room.players.length
-          : 0;
-
-      room.activeGame = {
-        kind: 'tilt-it',
-        phase: 'ready',
-        category: cat,
-        roundDurationSec: duration,
-        passThePhone,
-        guesserIndex: prevGuesserIdx,
-        deck,
-        currentWord: null,
-        endsAt: null,
-        roundResults: [],
-        cluesStream: [],
-        roundScore: 0
-      };
-      break;
-    }
-
-    case 'who-am-i': {
-      const assignMode: 'auto' | 'custom' = options.assignMode === 'custom' ? 'custom' : 'auto';
-      const shuffledIds = shuffle(WHO_AM_I_IDENTITIES);
-      const identities: Record<string, string> = {};
-      const customSubmittedIds: string[] = [];
-
-      if (assignMode === 'auto') {
-        room.players.forEach((p, idx) => {
-          identities[p.id] = shuffledIds[idx % shuffledIds.length];
-        });
-      } else {
-        // Bots auto-assign the player after them
-        room.players.forEach((p, idx) => {
-          if (p.isBot) {
-            const target = room.players[(idx + 1) % room.players.length];
-            identities[target.id] = shuffledIds[idx % shuffledIds.length];
-            customSubmittedIds.push(p.id);
-          }
-        });
-      }
-
-      room.activeGame = {
-        kind: 'who-am-i',
-        phase: assignMode === 'auto' ? 'ask' : 'assign',
-        assignMode,
-        identities,
-        customSubmittedIds,
-        turnOrder: room.players.map((p) => p.id),
-        currentTurnIndex: 0,
-        currentQuestion: null,
-        questionLog: [],
-        guesses: {},
-        solvedIds: [],
-        scoresAwarded: {}
-      };
-      break;
-    }
-
-    case 'one-in-hundred': {
-      const freshPrompts = ONE_IN_HUNDRED_PROMPTS.filter(
-        (p) => !room.usedPromptIds.includes(p.id)
-      );
-      const pool = freshPrompts.length > 0 ? freshPrompts : ONE_IN_HUNDRED_PROMPTS;
-      if (freshPrompts.length === 0) room.usedPromptIds = [];
-      const prompt = pickRandom(pool);
-      room.usedPromptIds.push(prompt.id);
-
-      const answers: Record<string, string> = {};
-      const keys = Object.keys(prompt.answers);
-      for (const p of room.players) {
-        if (p.isBot) {
-          const picked = pickRandom(keys);
-          answers[p.id] = picked.replace(/\b\w/g, (c) => c.toUpperCase());
-        }
-      }
-
-      room.activeGame = {
-        kind: 'one-in-hundred',
-        phase: 'answer',
-        roundNumber: room.roundCounter,
-        prompt,
-        answers,
-        revealEntries: [],
-        revealIndex: 0
-      };
-      break;
-    }
-
-    case 'spectrum': {
-      const [leftLabel, rightLabel] = pickRandom(SPECTRUM_PAIRS);
-      const prevIdx =
-        room.activeGame?.kind === 'spectrum'
-          ? room.players.findIndex((p) => p.id === room.activeGame!.kind && false)
-          : -1;
-      const psychic = room.players[(room.roundCounter - 1) % room.players.length];
-      void prevIdx;
-      const target = 10 + Math.floor(Math.random() * 81); // 10..90
-      const game: InternalSpectrum = {
-        kind: 'spectrum',
-        phase: 'clue',
-        roundNumber: room.roundCounter,
-        psychicId: psychic.id,
-        leftLabel,
-        rightLabel,
-        target,
-        clue: null,
-        spokenClue: false,
-        guesses: {},
-        pointsAwarded: {}
-      };
-      room.activeGame = game;
-      if (psychic.isBot) {
-        const autoCue =
-          target < 30
-            ? `Definitely closer to ${leftLabel}`
-            : target > 70
-              ? `Leaning hard toward ${rightLabel}`
-              : `Right around the middle vibe`;
-        game.clue = autoCue;
-        game.phase = 'guess';
-        fillSpectrumBotGuesses(room, game);
-      }
-      break;
-    }
-
-    case 'bluff-check': {
-      const hotSeat = room.players[(room.roundCounter - 1) % room.players.length];
-      const game: InternalBluffCheck = {
-        kind: 'bluff-check',
-        phase: 'compose',
-        roundNumber: room.roundCounter,
-        hotSeatId: hotSeat.id,
-        statements: [],
-        lieIndex: 0,
-        votes: {},
-        pointsAwarded: {}
-      };
-      room.activeGame = game;
-      if (hotSeat.isBot) {
-        const idea = pickRandom(BLUFF_STARTER_IDEAS);
-        const combined = shuffle([
-          { text: idea.truths[0], isLie: false },
-          { text: idea.truths[1], isLie: false },
-          { text: idea.bluff, isLie: true }
-        ]);
-        game.statements = combined.map((c) => c.text);
-        game.lieIndex = combined.findIndex((c) => c.isLie);
-        game.phase = 'vote';
-        fillBluffBotVotes(room, game);
-      }
-      break;
-    }
-
-    case 'most-likely': {
-      const customPrompt =
-        typeof options.prompt === 'string' && options.prompt.trim().length > 4
-          ? options.prompt.trim()
-          : null;
-      const prompt = customPrompt ?? pickRandom(MOST_LIKELY_PROMPTS);
-      const votes: Record<string, string> = {};
-      for (const p of room.players) {
-        if (p.isBot) {
-          votes[p.id] = pickRandom(room.players).id;
-        }
-      }
-      room.activeGame = {
-        kind: 'most-likely',
-        phase: 'vote',
-        roundNumber: room.roundCounter,
-        prompt,
-        votes,
-        tallies: {},
-        winnerIds: [],
-        pointsAwarded: {}
-      };
-      break;
-    }
-  }
-
-  room.status = 'playing';
-  return null;
+  const picked = pickRandom(source);
+  usedPrompts.push(picked.text);
+  return { prompt: picked.text, isSpicy: picked.spicy, addedBy: null };
 }
 
-function fillSpectrumBotGuesses(room: InternalRoom, game: InternalSpectrum) {
+function fillMostLikelyBotVotes(room: InternalRoom, game: InternalMostLikely) {
   for (const p of room.players) {
-    if (p.isBot && p.id !== game.psychicId && !(p.id in game.guesses)) {
-      const jitter = Math.floor((Math.random() - 0.5) * 34);
-      game.guesses[p.id] = Math.max(0, Math.min(100, game.target + jitter));
+    if (p.isBot && !(p.id in game.votes)) {
+      game.votes[p.id] = pickRandom(room.players).id;
     }
   }
 }
 
-function fillBluffBotVotes(room: InternalRoom, game: InternalBluffCheck) {
+function scoreMostLikelyRound(room: InternalRoom, game: InternalMostLikely) {
+  const tallies: Record<string, number> = {};
+  for (const p of room.players) tallies[p.id] = 0;
+  for (const targetId of Object.values(game.votes)) {
+    tallies[targetId] = (tallies[targetId] ?? 0) + 1;
+  }
+  const maxVotes = Math.max(0, ...Object.values(tallies));
+  const winnerIds =
+    maxVotes > 0
+      ? Object.entries(tallies)
+          .filter(([, count]) => count === maxVotes)
+          .map(([id]) => id)
+      : [];
+
+  for (const [voterId, targetId] of Object.entries(game.votes)) {
+    if (winnerIds.includes(targetId)) {
+      const p = room.players.find((pl) => pl.id === voterId);
+      if (p) p.score += 1;
+    }
+  }
+
+  game.tallies = tallies;
+  game.winnerIds = winnerIds;
+  game.phase = 'reveal';
+}
+
+function fillImpostorBotClues(room: InternalRoom, game: InternalImpostor) {
+  const civHints = ['Classic', 'Iconic', 'Relatable', 'Memorable', 'Wild', 'Everyday'];
+  const impHints = ['Interesting', 'Vibes', 'Fun', 'Nice', 'Mood', 'Depends'];
   for (const p of room.players) {
-    if (p.isBot && p.id !== game.hotSeatId && !(p.id in game.votes)) {
-      game.votes[p.id] = Math.floor(Math.random() * 3);
+    if (p.isBot && !game.clues.some((c) => c.playerId === p.id)) {
+      const isImp = game.impostorIds.includes(p.id);
+      game.clues.push({
+        id: crypto.randomUUID().slice(0, 8),
+        playerId: p.id,
+        playerName: p.name,
+        text: pickRandom(isImp ? impHints : civHints)
+      });
     }
-  }
-}
-
-function advanceImpostorBotTurns(room: InternalRoom, game: InternalImpostor) {
-  const genericCivilianClues = [
-    'Classic', 'Familiar', 'Iconic', 'Everyday', 'Memorable', 'Distinct', 'Popular', 'Clever'
-  ];
-  const genericImpostorClues = [
-    'Interesting', 'Vibes', 'Useful', 'Nice', 'Fun', 'Cool', 'Wild', 'Mood'
-  ];
-
-  while (game.phase === 'clues' && game.currentTurnIndex < game.turnOrder.length) {
-    const activeId = game.turnOrder[game.currentTurnIndex];
-    const player = room.players.find((p) => p.id === activeId);
-    if (!player || !player.isBot) break;
-
-    const isImp = game.impostorIds.includes(player.id);
-    const clueText = isImp
-      ? pickRandom(genericImpostorClues)
-      : game.mode === 'qa'
-        ? `Could you spot this near ${game.category.toLowerCase()}?`
-        : pickRandom(genericCivilianClues);
-
-    game.clues.push({
-      playerId: player.id,
-      playerName: player.name,
-      text: clueText,
-      spoken: false
-    });
-    game.currentTurnIndex += 1;
   }
 }
 
 function fillImpostorBotVotes(room: InternalRoom, game: InternalImpostor) {
   for (const p of room.players) {
     if (p.isBot && !(p.id in game.votes)) {
-      const candidates = room.players.filter((other) => other.id !== p.id);
+      const candidates = room.players.filter((o) => o.id !== p.id);
       if (candidates.length > 0) {
         game.votes[p.id] = pickRandom(candidates).id;
       }
@@ -593,47 +261,162 @@ function tallyImpostorVotes(room: InternalRoom, game: InternalImpostor) {
   game.accusedId = isTie ? null : topTarget;
 
   if (game.accusedId && game.impostorIds.includes(game.accusedId)) {
-    const accused = room.players.find((p) => p.id === game.accusedId);
-    if (accused?.isBot) {
-      // Bot takes a random stab from the same category
-      const guess = pickRandom(IMPOSTOR_DECKS[game.category] ?? ['Mystery']);
-      resolveImpostorGuess(room, game, guess);
-    } else {
-      game.phase = 'impostor-guess';
+    game.winner = 'group';
+    game.winReason = `Caught the Impostor! The word was "${game.secretWord}".`;
+    for (const p of room.players) {
+      if (!game.impostorIds.includes(p.id)) p.score += 2;
     }
   } else {
     game.winner = 'impostors';
     game.winReason = isTie
-      ? 'Vote ended in a tie — the Impostor slipped away!'
-      : 'The group voted out an innocent player — Impostors win!';
+      ? `Tie vote — the Impostor slipped away! Word: "${game.secretWord}".`
+      : `Wrong pick — the Impostor fooled everyone! Word: "${game.secretWord}".`;
     for (const impId of game.impostorIds) {
       const p = room.players.find((pl) => pl.id === impId);
       if (p) p.score += 3;
     }
-    game.phase = 'reveal';
-  }
-}
-
-function resolveImpostorGuess(room: InternalRoom, game: InternalImpostor, guess: string) {
-  game.impostorGuess = guess.trim();
-  const matched =
-    normalizeText(game.impostorGuess) === normalizeText(game.secretWord) &&
-    game.impostorGuess.length > 0;
-  if (matched) {
-    game.winner = 'impostors';
-    game.winReason = `Unmasked, but guessed "${game.secretWord}" right at the buzzer!`;
-    for (const impId of game.impostorIds) {
-      const p = room.players.find((pl) => pl.id === impId);
-      if (p) p.score += 4;
-    }
-  } else {
-    game.winner = 'group';
-    game.winReason = `Impostor caught and missed the secret word ("${game.secretWord}")!`;
-    for (const p of room.players) {
-      if (!game.impostorIds.includes(p.id)) p.score += 2;
-    }
   }
   game.phase = 'reveal';
+}
+
+export function startGameInRoom(
+  room: InternalRoom,
+  gameId: GameId,
+  options: Record<string, unknown> = {}
+): string | null {
+  room.selectedGame = gameId;
+  room.roundCounter += 1;
+
+  if (room.players.length < 2) {
+    return 'Invite at least 1 friend or tap "+ Add Bot" to start!';
+  }
+
+  switch (gameId) {
+    case 'most-likely': {
+      const prev = room.activeGame?.kind === 'most-likely' ? room.activeGame : null;
+      const pack: MostLikelyPack =
+        options.pack === 'chill' || options.pack === 'naughty' || options.pack === 'mix'
+          ? options.pack
+          : prev?.pack ?? 'mix';
+      const usedPrompts = prev ? [...prev.usedPrompts] : [];
+      const customQueue = prev ? [...prev.customQueue] : [];
+
+      const customPrompt =
+        typeof options.prompt === 'string' && options.prompt.trim().length > 2
+          ? options.prompt.trim().slice(0, 160)
+          : null;
+
+      const drawn = customPrompt
+        ? { prompt: customPrompt, isSpicy: pack === 'naughty', addedBy: 'Custom' }
+        : drawMostLikelyPrompt(pack, usedPrompts, customQueue);
+
+      const game: InternalMostLikely = {
+        kind: 'most-likely',
+        phase: 'vote',
+        roundNumber: room.roundCounter,
+        pack,
+        prompt: drawn.prompt,
+        isSpicy: drawn.isSpicy,
+        addedBy: drawn.addedBy,
+        customQueue,
+        usedPrompts,
+        votes: {},
+        tallies: {},
+        winnerIds: []
+      };
+      fillMostLikelyBotVotes(room, game);
+      room.activeGame = game;
+      break;
+    }
+
+    case 'impostor': {
+      if (room.players.length < 3) {
+        return 'Impostor needs at least 3 players — invite a friend or tap "+ Add Bot"!';
+      }
+      const cat =
+        typeof options.category === 'string' && IMPOSTOR_DECKS[options.category]
+          ? options.category
+          : 'Mix';
+      const customWord =
+        typeof options.customWord === 'string' && options.customWord.trim().length >= 2
+          ? options.customWord.trim().slice(0, 48)
+          : null;
+      const secretWord = customWord ?? pickRandom(IMPOSTOR_DECKS[cat]);
+      const impostorId = pickRandom(room.players).id;
+
+      const game: InternalImpostor = {
+        kind: 'impostor',
+        phase: 'play',
+        category: customWord ? 'Custom' : cat,
+        secretWord,
+        impostorIds: [impostorId],
+        roundNumber: room.roundCounter,
+        clues: [],
+        votes: {},
+        accusedId: null,
+        winner: null,
+        winReason: null
+      };
+      fillImpostorBotClues(room, game);
+      room.activeGame = game;
+      break;
+    }
+
+    case 'tilt-it': {
+      const prev = room.activeGame?.kind === 'tilt-it' ? room.activeGame : null;
+      const cat =
+        typeof options.category === 'string' && TILT_DECKS[options.category]
+          ? options.category
+          : prev?.category ?? 'Mix';
+      const duration =
+        typeof options.roundDurationSec === 'number' && [30, 60].includes(options.roundDurationSec)
+          ? options.roundDurationSec
+          : prev?.roundDurationSec ?? 60;
+      const passThePhone =
+        typeof options.passThePhone === 'boolean'
+          ? options.passThePhone
+          : prev?.passThePhone ?? false;
+      const customWords = prev ? [...prev.customWords] : [];
+      const deck = shuffle([...TILT_DECKS[cat], ...customWords]);
+      const nextGuesser = prev ? (prev.guesserIndex + 1) % room.players.length : 0;
+
+      room.activeGame = {
+        kind: 'tilt-it',
+        phase: 'ready',
+        category: cat,
+        roundDurationSec: duration,
+        passThePhone,
+        guesserIndex: nextGuesser,
+        deck,
+        customWords,
+        currentWord: null,
+        endsAt: null,
+        roundResults: [],
+        cluesStream: [],
+        roundScore: 0
+      };
+      break;
+    }
+
+    case 'who-am-i': {
+      const shuffled = shuffle(WHO_AM_I_IDENTITIES);
+      const identities: Record<string, string> = {};
+      room.players.forEach((p, idx) => {
+        identities[p.id] = shuffled[idx % shuffled.length];
+      });
+      room.activeGame = {
+        kind: 'who-am-i',
+        phase: 'play',
+        identities,
+        feed: [],
+        solvedIds: []
+      };
+      break;
+    }
+  }
+
+  room.status = 'playing';
+  return null;
 }
 
 export function handleGameAction(
@@ -647,52 +430,96 @@ export function handleGameAction(
   const actor = room.players.find((p) => p.id === playerId);
   if (!game || !actor) return 'No active game';
 
-  /* ==================== 1. IMPOSTOR ==================== */
-  if (game.kind === 'impostor') {
-    if (action === 'ready' && game.phase === 'roles') {
-      if (!game.readyIds.includes(playerId)) game.readyIds.push(playerId);
-      if (game.readyIds.length >= room.players.length) {
-        game.phase = 'clues';
-        advanceImpostorBotTurns(room, game);
+  /* ==================== 1. MOST LIKELY ==================== */
+  if (game.kind === 'most-likely') {
+    if (action === 'set_pack') {
+      const pack = payload.pack;
+      if (pack !== 'chill' && pack !== 'naughty' && pack !== 'mix') return null;
+      game.pack = pack;
+      const drawn = drawMostLikelyPrompt(game.pack, game.usedPrompts, game.customQueue);
+      game.prompt = drawn.prompt;
+      game.isSpicy = drawn.isSpicy;
+      game.addedBy = drawn.addedBy;
+      game.votes = {};
+      game.tallies = {};
+      game.winnerIds = [];
+      game.phase = 'vote';
+      fillMostLikelyBotVotes(room, game);
+      return null;
+    }
+    if (action === 'add_question') {
+      const raw = typeof payload.text === 'string' ? payload.text.trim() : '';
+      if (raw.length < 3) return 'Type a question first!';
+      const text = raw.slice(0, 160);
+      const playNow = Boolean(payload.playNow);
+      if (playNow) {
+        game.roundNumber += 1;
+        game.prompt = text;
+        game.isSpicy = game.pack === 'naughty';
+        game.addedBy = actor.name;
+        game.votes = {};
+        game.tallies = {};
+        game.winnerIds = [];
+        game.phase = 'vote';
+        fillMostLikelyBotVotes(room, game);
+      } else {
+        game.customQueue.push({ text, addedBy: actor.name });
       }
       return null;
     }
-    if (action === 'begin_clues' && game.phase === 'roles') {
-      game.phase = 'clues';
-      advanceImpostorBotTurns(room, game);
+    if (action === 'cast_vote' && game.phase === 'vote') {
+      const targetId = typeof payload.targetId === 'string' ? payload.targetId : '';
+      if (!room.players.some((p) => p.id === targetId)) return 'Pick a player!';
+      game.votes[playerId] = targetId;
+      fillMostLikelyBotVotes(room, game);
+      if (Object.keys(game.votes).length >= room.players.length) {
+        scoreMostLikelyRound(room, game);
+      }
       return null;
     }
-    if (action === 'submit_clue' && game.phase === 'clues') {
-      const activeId = game.turnOrder[game.currentTurnIndex];
-      if (activeId !== playerId && !actor.isHost) return 'Wait for your turn!';
-      const spoken = Boolean(payload.spoken);
-      const rawText = typeof payload.text === 'string' ? payload.text.trim() : '';
-      const text = spoken && !rawText ? '(Spoke clue out loud)' : rawText;
-      if (!text) return 'Enter a clue or tap "Spoke Out Loud".';
-      const speaker = room.players.find((p) => p.id === activeId) ?? actor;
+    if (action === 'reveal' && game.phase === 'vote') {
+      fillMostLikelyBotVotes(room, game);
+      scoreMostLikelyRound(room, game);
+      return null;
+    }
+    if (action === 'next_prompt') {
+      game.roundNumber += 1;
+      const drawn = drawMostLikelyPrompt(game.pack, game.usedPrompts, game.customQueue);
+      game.prompt = drawn.prompt;
+      game.isSpicy = drawn.isSpicy;
+      game.addedBy = drawn.addedBy;
+      game.votes = {};
+      game.tallies = {};
+      game.winnerIds = [];
+      game.phase = 'vote';
+      fillMostLikelyBotVotes(room, game);
+      return null;
+    }
+    return null;
+  }
+
+  /* ==================== 2. IMPOSTOR ==================== */
+  if (game.kind === 'impostor') {
+    if (action === 'add_clue' && (game.phase === 'play' || game.phase === 'vote')) {
+      const text = typeof payload.text === 'string' ? payload.text.trim() : '';
+      if (!text) return 'Type a clue first!';
       game.clues.push({
-        playerId: speaker.id,
-        playerName: speaker.name,
-        text: text.slice(0, 120),
-        spoken
+        id: crypto.randomUUID().slice(0, 8),
+        playerId: actor.id,
+        playerName: actor.name,
+        text: text.slice(0, 100)
       });
-      game.currentTurnIndex += 1;
-      advanceImpostorBotTurns(room, game);
+      if (game.clues.length > 24) game.clues.shift();
       return null;
     }
-    if (action === 'another_clue_round' && game.phase === 'clues') {
-      game.currentTurnIndex = 0;
-      advanceImpostorBotTurns(room, game);
-      return null;
-    }
-    if (action === 'start_vote' && (game.phase === 'clues' || game.phase === 'roles')) {
+    if (action === 'go_vote' && game.phase === 'play') {
       game.phase = 'vote';
       fillImpostorBotVotes(room, game);
       return null;
     }
     if (action === 'cast_vote' && game.phase === 'vote') {
       const targetId = typeof payload.targetId === 'string' ? payload.targetId : '';
-      if (!room.players.some((p) => p.id === targetId)) return 'Invalid vote target';
+      if (!room.players.some((p) => p.id === targetId)) return 'Pick a player!';
       game.votes[playerId] = targetId;
       fillImpostorBotVotes(room, game);
       if (Object.keys(game.votes).length >= room.players.length) {
@@ -705,26 +532,18 @@ export function handleGameAction(
       tallyImpostorVotes(room, game);
       return null;
     }
-    if (action === 'impostor_guess' && game.phase === 'impostor-guess') {
-      const guess = typeof payload.guess === 'string' ? payload.guess : '';
-      resolveImpostorGuess(room, game, guess);
-      return null;
-    }
     return null;
   }
 
-  /* ==================== 2. TILT IT ==================== */
+  /* ==================== 3. TILT IT ==================== */
   if (game.kind === 'tilt-it') {
     const guesser = room.players[game.guesserIndex % room.players.length];
     if (action === 'update_settings' && game.phase === 'ready') {
       if (typeof payload.category === 'string' && TILT_DECKS[payload.category]) {
         game.category = payload.category;
-        game.deck = shuffle(TILT_DECKS[payload.category]);
+        game.deck = shuffle([...TILT_DECKS[payload.category], ...game.customWords]);
       }
-      if (
-        typeof payload.roundDurationSec === 'number' &&
-        [30, 60, 90].includes(payload.roundDurationSec)
-      ) {
+      if (typeof payload.roundDurationSec === 'number' && [30, 60].includes(payload.roundDurationSec)) {
         game.roundDurationSec = payload.roundDurationSec;
       }
       if (typeof payload.passThePhone === 'boolean') {
@@ -732,9 +551,16 @@ export function handleGameAction(
       }
       return null;
     }
+    if (action === 'add_word') {
+      const word = typeof payload.word === 'string' ? payload.word.trim().slice(0, 48) : '';
+      if (word.length < 2) return 'Enter a word to add!';
+      game.customWords.push(word);
+      game.deck.push(word);
+      return null;
+    }
     if (action === 'begin_round' && game.phase === 'ready') {
-      if (game.deck.length < 5) {
-        game.deck = shuffle(TILT_DECKS[game.category] ?? TILT_DECKS.Mix);
+      if (game.deck.length < 4) {
+        game.deck = shuffle([...(TILT_DECKS[game.category] ?? TILT_DECKS.Mix), ...game.customWords]);
       }
       game.currentWord = game.deck.pop() ?? 'Moonwalk';
       game.roundResults = [];
@@ -745,23 +571,21 @@ export function handleGameAction(
       return null;
     }
     if (action === 'answer' && game.phase === 'playing') {
-      if (playerId !== guesser.id && !actor.isHost) {
-        return 'Only the active guesser or host can tilt/score!';
-      }
+      if (playerId !== guesser.id && !actor.isHost) return 'Only the guesser or host scores!';
       const outcome: 'correct' | 'skip' = payload.outcome === 'correct' ? 'correct' : 'skip';
       if (game.currentWord) {
         game.roundResults.push({ word: game.currentWord, outcome });
         if (outcome === 'correct') game.roundScore += 1;
       }
       if (game.deck.length === 0) {
-        game.deck = shuffle(TILT_DECKS[game.category] ?? TILT_DECKS.Mix);
+        game.deck = shuffle([...(TILT_DECKS[game.category] ?? TILT_DECKS.Mix), ...game.customWords]);
       }
       game.currentWord = game.deck.pop() ?? 'Encore';
       game.cluesStream = [];
       return null;
     }
     if (action === 'send_clue' && game.phase === 'playing') {
-      if (playerId === guesser.id) return 'You are the guesser!';
+      if (playerId === guesser.id) return 'You are guessing!';
       const text = typeof payload.text === 'string' ? payload.text.trim() : '';
       if (!text) return null;
       game.cluesStream.push({
@@ -769,16 +593,16 @@ export function handleGameAction(
         playerName: actor.name,
         text: text.slice(0, 100)
       });
-      if (game.cluesStream.length > 12) game.cluesStream.shift();
+      if (game.cluesStream.length > 10) game.cluesStream.shift();
       return null;
     }
     if (action === 'finish_round' && game.phase === 'playing') {
-      game.phase = 'round-summary';
+      game.phase = 'summary';
       game.endsAt = null;
       guesser.score += game.roundScore;
       return null;
     }
-    if (action === 'next_player' && game.phase === 'round-summary') {
+    if (action === 'next_player' && game.phase === 'summary') {
       game.guesserIndex = (game.guesserIndex + 1) % room.players.length;
       game.currentWord = null;
       game.roundResults = [];
@@ -790,97 +614,50 @@ export function handleGameAction(
     return null;
   }
 
-  /* ==================== 3. WHO AM I? ==================== */
+  /* ==================== 4. WHO AM I? ==================== */
   if (game.kind === 'who-am-i') {
-    if (action === 'submit_custom_identity' && game.phase === 'assign') {
-      const targetId = typeof payload.targetId === 'string' ? payload.targetId : '';
-      const identity = typeof payload.identity === 'string' ? payload.identity.trim() : '';
-      if (!targetId || targetId === playerId || !identity) {
-        return 'Enter a character or person for your friend!';
-      }
-      game.identities[targetId] = identity.slice(0, 60);
-      if (!game.customSubmittedIds.includes(playerId)) {
-        game.customSubmittedIds.push(playerId);
-      }
-      if (game.customSubmittedIds.length >= room.players.length) {
-        game.phase = 'ask';
-      }
-      return null;
-    }
-    if (action === 'force_start_ask' && game.phase === 'assign') {
-      const fallback = shuffle(WHO_AM_I_IDENTITIES);
-      room.players.forEach((p, idx) => {
-        if (!game.identities[p.id]) {
-          game.identities[p.id] = fallback[idx % fallback.length];
-        }
-      });
-      game.phase = 'ask';
-      return null;
-    }
-    if (action === 'ask_question' && game.phase === 'ask') {
-      const activeId = game.turnOrder[game.currentTurnIndex % game.turnOrder.length];
-      if (activeId !== playerId && !actor.isHost) return 'Wait for your turn to ask!';
-      const spoken = Boolean(payload.spoken);
-      const rawText = typeof payload.text === 'string' ? payload.text.trim() : '';
-      const text = spoken && !rawText ? '(Asked yes/no question out loud)' : rawText;
-      if (!text) return 'Type a yes/no question or tap "Asked Out Loud"!';
-
-      const answers: Record<string, 'yes' | 'no' | 'maybe'> = {};
-      for (const p of room.players) {
-        if (p.isBot && p.id !== activeId) {
-          answers[p.id] = Math.random() < 0.52 ? 'yes' : 'no';
+    if (action === 'add_entry' && game.phase === 'play') {
+      const text = typeof payload.text === 'string' ? payload.text.trim() : '';
+      if (!text) return 'Type a question or clue!';
+      const kind: 'question' | 'clue' = payload.kind === 'clue' ? 'clue' : 'question';
+      const replies: Record<string, 'yes' | 'no'> = {};
+      if (kind === 'question') {
+        for (const p of room.players) {
+          if (p.isBot && p.id !== actor.id) {
+            replies[p.id] = Math.random() < 0.5 ? 'yes' : 'no';
+          }
         }
       }
-      game.currentQuestion = {
+      game.feed.unshift({
         id: crypto.randomUUID().slice(0, 8),
-        askerId: activeId,
+        authorId: actor.id,
+        authorName: actor.name,
         text: text.slice(0, 140),
-        spoken,
-        answers
-      };
-      return null;
-    }
-    if (action === 'answer_question' && game.phase === 'ask' && game.currentQuestion) {
-      if (playerId === game.currentQuestion.askerId) return 'Others answer your question!';
-      const v = payload.answer;
-      if (v !== 'yes' && v !== 'no' && v !== 'maybe') return null;
-      game.currentQuestion.answers[playerId] = v;
-      return null;
-    }
-    if (action === 'resolve_question' && game.phase === 'ask') {
-      let verdict: 'yes' | 'no' | 'maybe';
-      if (payload.verdict === 'yes' || payload.verdict === 'no' || payload.verdict === 'maybe') {
-        verdict = payload.verdict;
-      } else if (game.currentQuestion) {
-        const vals = Object.values(game.currentQuestion.answers);
-        const yesCount = vals.filter((v) => v === 'yes').length;
-        const noCount = vals.filter((v) => v === 'no').length;
-        verdict = yesCount > noCount ? 'yes' : noCount > yesCount ? 'no' : 'maybe';
-      } else {
-        verdict = 'no';
-      }
-
-      const activeId = game.turnOrder[game.currentTurnIndex % game.turnOrder.length];
-      const asker = room.players.find((p) => p.id === activeId);
-      game.questionLog.unshift({
-        askerId: activeId,
-        askerName: asker?.name ?? 'Player',
-        text: game.currentQuestion?.text ?? '(Spoken question)',
-        verdict
+        kind,
+        replies
       });
-      if (game.questionLog.length > 20) game.questionLog.pop();
-      game.currentQuestion = null;
-
-      // Rule 3: "If you get a 'yes' answer, you can ask another question. If 'no', it's the next player's turn"
-      if (verdict !== 'yes') {
-        advanceWhoAmITurn(room, game);
-      }
+      if (game.feed.length > 20) game.feed.pop();
       return null;
     }
-    if (action === 'guess_identity' && game.phase === 'ask') {
+    if (action === 'reply_entry' && game.phase === 'play') {
+      const entryId = typeof payload.entryId === 'string' ? payload.entryId : '';
+      const reply = payload.reply;
+      if (reply !== 'yes' && reply !== 'no') return null;
+      const entry = game.feed.find((e) => e.id === entryId);
+      if (!entry || entry.authorId === playerId) return null;
+      entry.replies[playerId] = reply;
+      return null;
+    }
+    if (action === 'set_custom_identity' && game.phase === 'play') {
+      const targetId = typeof payload.targetId === 'string' ? payload.targetId : '';
+      const identity = typeof payload.identity === 'string' ? payload.identity.trim().slice(0, 50) : '';
+      if (!targetId || targetId === playerId || !identity) return 'Pick a friend and type a character!';
+      game.identities[targetId] = identity;
+      return null;
+    }
+    if (action === 'guess_identity' && game.phase === 'play') {
       const guess = typeof payload.guess === 'string' ? payload.guess.trim() : '';
-      if (!guess) return 'Type who you think you are!';
-      game.guesses[playerId] = guess;
+      if (!guess) return 'Type your guess!';
       const actual = game.identities[playerId] ?? '';
       const normGuess = normalizeText(guess);
       const normActual = normalizeText(actual);
@@ -891,244 +668,22 @@ export function handleGameAction(
           normGuess.includes(normActual));
       if (isRight && !game.solvedIds.includes(playerId)) {
         game.solvedIds.push(playerId);
-        game.scoresAwarded[playerId] = 3;
         actor.score += 3;
-        if (game.turnOrder[game.currentTurnIndex % game.turnOrder.length] === playerId) {
-          advanceWhoAmITurn(room, game);
-        }
         const humansLeft = room.players.filter((p) => !p.isBot && !game.solvedIds.includes(p.id));
-        if (humansLeft.length === 0) {
-          game.phase = 'reveal';
-        }
+        if (humansLeft.length === 0) game.phase = 'reveal';
       } else {
-        // Missed guess passes turn if it was their turn
-        if (game.turnOrder[game.currentTurnIndex % game.turnOrder.length] === playerId) {
-          advanceWhoAmITurn(room, game);
-        }
+        return `Not "${guess}" — keep asking!`;
       }
       return null;
     }
-    if (action === 'reveal_all' && game.phase === 'ask') {
+    if (action === 'reveal_all' && game.phase === 'play') {
       game.phase = 'reveal';
-      return null;
-    }
-    return null;
-  }
-
-  /* ==================== 4. 1 IN 100 ==================== */
-  if (game.kind === 'one-in-hundred') {
-    if (action === 'submit_answer' && game.phase === 'answer') {
-      const answer = typeof payload.answer === 'string' ? payload.answer.trim() : '';
-      if (!answer) return 'Type an answer first!';
-      game.answers[playerId] = answer.slice(0, 60);
-      if (Object.keys(game.answers).length >= room.players.length) {
-        game.revealEntries = scoreOneInHundredEntries(game.prompt, room.players, game.answers);
-        game.revealIndex = 0;
-        game.phase = 'reveal';
-      }
-      return null;
-    }
-    if (action === 'start_reveal' && game.phase === 'answer') {
-      game.revealEntries = scoreOneInHundredEntries(game.prompt, room.players, game.answers);
-      game.revealIndex = 0;
-      game.phase = 'reveal';
-      return null;
-    }
-    if (action === 'next_reveal' && game.phase === 'reveal') {
-      if (game.revealIndex + 1 < game.revealEntries.length) {
-        game.revealIndex += 1;
-      } else {
-        for (const entry of game.revealEntries) {
-          const p = room.players.find((pl) => pl.id === entry.playerId);
-          if (p) p.score += entry.points;
-        }
-        game.phase = 'scoreboard';
-      }
-      return null;
-    }
-    return null;
-  }
-
-  /* ==================== 5. SPECTRUM DIAL ==================== */
-  if (game.kind === 'spectrum') {
-    if (action === 'submit_clue' && game.phase === 'clue') {
-      if (playerId !== game.psychicId && !actor.isHost) {
-        return 'Only the Psychic gives the clue!';
-      }
-      const spoken = Boolean(payload.spoken);
-      const raw = typeof payload.clue === 'string' ? payload.clue.trim() : '';
-      const clue = spoken && !raw ? '(Spoke clue out loud)' : raw;
-      if (!clue) return 'Enter a clue or tap "Spoke Clue Out Loud"!';
-      game.clue = clue.slice(0, 100);
-      game.spokenClue = spoken;
-      game.phase = 'guess';
-      fillSpectrumBotGuesses(room, game);
-      return null;
-    }
-    if (action === 'submit_guess' && game.phase === 'guess') {
-      if (playerId === game.psychicId) return 'The Psychic does not guess!';
-      const val = Number(payload.value);
-      if (Number.isNaN(val)) return null;
-      game.guesses[playerId] = Math.max(0, Math.min(100, Math.round(val)));
-      const expectedGuessers = room.players.filter((p) => p.id !== game.psychicId).length;
-      if (Object.keys(game.guesses).length >= expectedGuessers) {
-        scoreSpectrumRound(room, game);
-      }
-      return null;
-    }
-    if (action === 'reveal' && game.phase === 'guess') {
-      fillSpectrumBotGuesses(room, game);
-      scoreSpectrumRound(room, game);
-      return null;
-    }
-    return null;
-  }
-
-  /* ==================== 6. BLUFF CHECK ==================== */
-  if (game.kind === 'bluff-check') {
-    if (action === 'submit_statements' && game.phase === 'compose') {
-      if (playerId !== game.hotSeatId && !actor.isHost) return 'Wait for the Hot Seat player!';
-      const statements = Array.isArray(payload.statements)
-        ? payload.statements.map((s) => String(s ?? '').trim().slice(0, 140))
-        : [];
-      const lieIndex = Number(payload.lieIndex);
-      if (statements.length !== 3 || statements.some((s) => !s)) {
-        return 'Fill in all 3 statements first!';
-      }
-      if (![0, 1, 2].includes(lieIndex)) return 'Pick which statement is the bluff!';
-      game.statements = statements;
-      game.lieIndex = lieIndex;
-      game.phase = 'vote';
-      fillBluffBotVotes(room, game);
-      return null;
-    }
-    if (action === 'cast_vote' && game.phase === 'vote') {
-      if (playerId === game.hotSeatId) return 'You are in the Hot Seat!';
-      const idx = Number(payload.index);
-      if (![0, 1, 2].includes(idx)) return null;
-      game.votes[playerId] = idx;
-      const expected = room.players.filter((p) => p.id !== game.hotSeatId).length;
-      if (Object.keys(game.votes).length >= expected) {
-        scoreBluffRound(room, game);
-      }
-      return null;
-    }
-    if (action === 'reveal' && game.phase === 'vote') {
-      fillBluffBotVotes(room, game);
-      scoreBluffRound(room, game);
-      return null;
-    }
-    return null;
-  }
-
-  /* ==================== 7. MOST LIKELY ==================== */
-  if (game.kind === 'most-likely') {
-    if (action === 'cast_vote' && game.phase === 'vote') {
-      const targetId = typeof payload.targetId === 'string' ? payload.targetId : '';
-      if (!room.players.some((p) => p.id === targetId)) return 'Pick a player in the room!';
-      game.votes[playerId] = targetId;
-      if (Object.keys(game.votes).length >= room.players.length) {
-        scoreMostLikelyRound(room, game);
-      }
-      return null;
-    }
-    if (action === 'reveal' && game.phase === 'vote') {
-      scoreMostLikelyRound(room, game);
       return null;
     }
     return null;
   }
 
   return null;
-}
-
-function advanceWhoAmITurn(room: InternalRoom, game: InternalWhoAmI) {
-  const n = game.turnOrder.length;
-  for (let step = 1; step <= n; step++) {
-    const nextIdx = (game.currentTurnIndex + step) % n;
-    const candidateId = game.turnOrder[nextIdx];
-    const candidate = room.players.find((p) => p.id === candidateId);
-    if (candidate && !candidate.isBot && !game.solvedIds.includes(candidateId)) {
-      game.currentTurnIndex = nextIdx;
-      return;
-    }
-  }
-  game.currentTurnIndex = (game.currentTurnIndex + 1) % n;
-}
-
-function scoreSpectrumRound(room: InternalRoom, game: InternalSpectrum) {
-  const awarded: Record<string, number> = {};
-  let bestGuesserPoints = 0;
-
-  for (const [pid, guessVal] of Object.entries(game.guesses)) {
-    const dist = Math.abs(guessVal - game.target);
-    const pts = dist <= 5 ? 4 : dist <= 12 ? 3 : dist <= 20 ? 2 : 0;
-    awarded[pid] = pts;
-    if (pts > bestGuesserPoints) bestGuesserPoints = pts;
-    const p = room.players.find((pl) => pl.id === pid);
-    if (p) p.score += pts;
-  }
-
-  const psychicPts = bestGuesserPoints >= 4 ? 3 : bestGuesserPoints >= 2 ? 2 : 0;
-  awarded[game.psychicId] = psychicPts;
-  const psychic = room.players.find((p) => p.id === game.psychicId);
-  if (psychic) psychic.score += psychicPts;
-
-  game.pointsAwarded = awarded;
-  game.phase = 'reveal';
-}
-
-function scoreBluffRound(room: InternalRoom, game: InternalBluffCheck) {
-  const awarded: Record<string, number> = {};
-  let fooledCount = 0;
-
-  for (const [pid, voteIdx] of Object.entries(game.votes)) {
-    if (voteIdx === game.lieIndex) {
-      awarded[pid] = 2;
-      const p = room.players.find((pl) => pl.id === pid);
-      if (p) p.score += 2;
-    } else {
-      awarded[pid] = 0;
-      fooledCount += 1;
-    }
-  }
-
-  awarded[game.hotSeatId] = fooledCount;
-  const hotSeat = room.players.find((p) => p.id === game.hotSeatId);
-  if (hotSeat) hotSeat.score += fooledCount;
-
-  game.pointsAwarded = awarded;
-  game.phase = 'reveal';
-}
-
-function scoreMostLikelyRound(room: InternalRoom, game: InternalMostLikely) {
-  const tallies: Record<string, number> = {};
-  for (const p of room.players) tallies[p.id] = 0;
-  for (const targetId of Object.values(game.votes)) {
-    tallies[targetId] = (tallies[targetId] ?? 0) + 1;
-  }
-  const maxVotes = Math.max(0, ...Object.values(tallies));
-  const winnerIds =
-    maxVotes > 0
-      ? Object.entries(tallies)
-          .filter(([, count]) => count === maxVotes)
-          .map(([id]) => id)
-      : [];
-
-  const awarded: Record<string, number> = {};
-  for (const [voterId, targetId] of Object.entries(game.votes)) {
-    const matched = winnerIds.includes(targetId);
-    awarded[voterId] = matched ? 2 : 0;
-    if (matched) {
-      const p = room.players.find((pl) => pl.id === voterId);
-      if (p) p.score += 2;
-    }
-  }
-
-  game.tallies = tallies;
-  game.winnerIds = winnerIds;
-  game.pointsAwarded = awarded;
-  game.phase = 'reveal';
 }
 
 /* ==================== PER-PLAYER STATE SANITIZATION ==================== */
@@ -1143,30 +698,45 @@ export function buildSnapshotForPlayer(
 
   if (g) {
     switch (g.kind) {
+      case 'most-likely': {
+        const revealed = g.phase === 'reveal';
+        sanitizedGame = {
+          kind: 'most-likely',
+          phase: g.phase,
+          roundNumber: g.roundNumber,
+          pack: g.pack,
+          prompt: g.prompt,
+          isSpicy: g.isSpicy,
+          addedBy: g.addedBy,
+          customQueueCount: g.customQueue.length,
+          votes: revealed ? g.votes : {},
+          votedIds: Object.keys(g.votes),
+          myVote: g.votes[viewerId] ?? null,
+          tallies: revealed ? g.tallies : {},
+          winnerIds: revealed ? g.winnerIds : []
+        } satisfies MostLikelyState;
+        break;
+      }
+
       case 'impostor': {
         const isImpostor = g.impostorIds.includes(viewerId);
         const revealed = g.phase === 'reveal';
         sanitizedGame = {
           kind: 'impostor',
           phase: g.phase,
-          mode: g.mode,
           category: g.category,
           secretWord: !isImpostor || revealed ? g.secretWord : null,
           impostorIds: revealed ? g.impostorIds : isImpostor ? g.impostorIds : [],
           isImpostor,
-          showCategoryHint: g.showCategoryHint,
           roundNumber: g.roundNumber,
-          turnOrder: g.turnOrder,
-          currentTurnIndex: g.currentTurnIndex,
           clues: g.clues,
-          votes: revealed || g.phase === 'impostor-guess' ? g.votes : {},
+          votes: revealed ? g.votes : {},
           voteCount: Object.keys(g.votes).length,
+          myVote: g.votes[viewerId] ?? null,
           accusedId: g.accusedId,
-          impostorGuess: g.impostorGuess,
           winner: g.winner,
-          winReason: g.winReason,
-          readyIds: g.readyIds
-        };
+          winReason: g.winReason
+        } satisfies ImpostorState;
         break;
       }
 
@@ -1183,12 +753,12 @@ export function buildSnapshotForPlayer(
           guesserIndex: g.guesserIndex,
           guesserId: guesser?.id ?? '',
           currentWord: hideWord ? null : g.currentWord,
-          deckRemaining: g.deck.length,
+          customWordsCount: g.customWords.length,
           endsAt: g.endsAt,
           roundResults: g.roundResults,
           cluesStream: g.cluesStream,
           roundScore: g.roundScore
-        };
+        } satisfies TiltItState;
         break;
       }
 
@@ -1204,88 +774,22 @@ export function buildSnapshotForPlayer(
         sanitizedGame = {
           kind: 'who-am-i',
           phase: g.phase,
-          assignMode: g.assignMode,
           identities: masked,
-          customSubmittedIds: g.customSubmittedIds,
-          turnOrder: g.turnOrder,
-          currentTurnIndex: g.currentTurnIndex,
-          currentQuestion: g.currentQuestion,
-          questionLog: g.questionLog,
-          guesses: g.guesses,
-          solvedIds: g.solvedIds,
-          scoresAwarded: g.scoresAwarded
-        };
-        break;
-      }
-
-      case 'one-in-hundred': {
-        sanitizedGame = {
-          kind: 'one-in-hundred',
-          phase: g.phase,
-          roundNumber: g.roundNumber,
-          promptId: g.prompt.id,
-          promptText: g.prompt.prompt,
-          promptHint: g.prompt.hint,
-          submittedIds: Object.keys(g.answers),
-          myAnswer: g.answers[viewerId] ?? null,
-          revealEntries: g.phase === 'answer' ? [] : g.revealEntries,
-          revealIndex: g.revealIndex
-        };
-        break;
-      }
-
-      case 'spectrum': {
-        const isPsychic = g.psychicId === viewerId;
-        const revealed = g.phase === 'reveal';
-        sanitizedGame = {
-          kind: 'spectrum',
-          phase: g.phase,
-          roundNumber: g.roundNumber,
-          psychicId: g.psychicId,
-          leftLabel: g.leftLabel,
-          rightLabel: g.rightLabel,
-          target: isPsychic || revealed ? g.target : null,
-          clue: g.clue,
-          spokenClue: g.spokenClue,
-          guesses: revealed ? g.guesses : {},
-          submittedGuessIds: Object.keys(g.guesses),
-          myGuess: viewerId in g.guesses ? g.guesses[viewerId] : null,
-          pointsAwarded: g.pointsAwarded
-        };
-        break;
-      }
-
-      case 'bluff-check': {
-        const isHotSeat = g.hotSeatId === viewerId;
-        const revealed = g.phase === 'reveal';
-        sanitizedGame = {
-          kind: 'bluff-check',
-          phase: g.phase,
-          roundNumber: g.roundNumber,
-          hotSeatId: g.hotSeatId,
-          statements: g.statements,
-          lieIndex: isHotSeat || revealed ? g.lieIndex : null,
-          votes: revealed ? g.votes : viewerId in g.votes ? { [viewerId]: g.votes[viewerId] } : {},
-          votedIds: Object.keys(g.votes),
-          pointsAwarded: g.pointsAwarded
-        };
-        break;
-      }
-
-      case 'most-likely': {
-        const revealed = g.phase === 'reveal';
-        sanitizedGame = {
-          kind: 'most-likely',
-          phase: g.phase,
-          roundNumber: g.roundNumber,
-          prompt: g.prompt,
-          votes: revealed ? g.votes : {},
-          votedIds: Object.keys(g.votes),
-          myVote: g.votes[viewerId] ?? null,
-          tallies: revealed ? g.tallies : {},
-          winnerIds: revealed ? g.winnerIds : [],
-          pointsAwarded: g.pointsAwarded
-        };
+          feed: g.feed.map((e) => {
+            const vals = Object.values(e.replies);
+            return {
+              id: e.id,
+              authorId: e.authorId,
+              authorName: e.authorName,
+              text: e.text,
+              kind: e.kind,
+              yesCount: vals.filter((v) => v === 'yes').length,
+              noCount: vals.filter((v) => v === 'no').length,
+              myReply: e.replies[viewerId] ?? null
+            };
+          }),
+          solvedIds: g.solvedIds
+        } satisfies WhoAmIState;
         break;
       }
     }
@@ -1294,7 +798,6 @@ export function buildSnapshotForPlayer(
   return {
     roomCode: room.roomCode,
     targetPlayers: room.targetPlayers,
-    playStyle: room.playStyle,
     selectedGame: room.selectedGame,
     status: room.status,
     players: room.players,

@@ -1,4 +1,4 @@
-import type { AvatarId, ClientMessage, GameId, PlayStyle, ReactionEvent, RoomSnapshot, ServerMessage } from '../../worker/types';
+import type { AvatarId, ClientMessage, GameId, ReactionEvent, RoomSnapshot, ServerMessage } from '../../worker/types';
 
 export interface RoomClientCallbacks {
   onSnapshot: (snapshot: RoomSnapshot) => void;
@@ -14,7 +14,6 @@ export interface JoinParams {
   name: string;
   avatar: AvatarId;
   targetPlayers?: number;
-  playStyle?: PlayStyle;
   selectedGame?: GameId;
 }
 
@@ -55,7 +54,6 @@ export class RoomClient {
         name: this.params.name,
         avatar: this.params.avatar,
         targetPlayers: this.params.targetPlayers,
-        playStyle: this.params.playStyle,
         selectedGame: this.params.selectedGame
       });
     });
@@ -114,7 +112,7 @@ export async function createNewRoomCode(): Promise<string> {
       if (data.roomCode) return data.roomCode;
     }
   } catch {
-    // Fallback code generator if network hiccups
+    // Fallback
   }
   const words = ['KITE', 'PEACH', 'FIZZ', 'MANGO', 'SPARK', 'MOCHI'];
   const w = words[Math.floor(Math.random() * words.length)];

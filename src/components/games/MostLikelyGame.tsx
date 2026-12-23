@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import type { MostLikelyState, RoomSnapshot } from '../../../worker/types';
+import { useState, type FormEvent } from 'react';
+import type { MostLikelyPack, MostLikelyState, RoomSnapshot } from '../../../worker/types';
 import { PlayerAvatar } from '../DoodleMascots';
 import { playFoley } from '../../utils/fps24';
 
@@ -8,11 +8,18 @@ interface Props {
   game: MostLikelyState;
   frame: number;
   onAction: (action: string, payload?: Record<string, unknown>) => void;
-  onNextRound: (options?: Record<string, unknown>) => void;
 }
 
-export function MostLikelyGame({ snapshot, game, frame, onAction, onNextRound }: Props) {
-  const [customPrompt, setCustomPrompt] = useState('');
+const PACKS: { id: MostLikelyPack; label: string }[] = [
+  { id: 'mix', label: '🎲 Mix' },
+  { id: 'chill', label: '😎 Chill' },
+  { id: 'naughty', label: '🔥 Naughty / Spicy' }
+];
+
+export function MostLikelyGame({ snapshot, game, frame, onAction }: Props) {
+  const [customText, setCustomText] = useState('');
+  const [showAddForm, setShowAddForm] = useState(false);
+
   const me = snapshot.players.find((p) => p.id === snapshot.yourPlayerId);
   const isHost = Boolean(me?.isHost);
 
@@ -21,24 +28,131 @@ export function MostLikelyGame({ snapshot, game, frame, onAction, onNextRound }:
     Object.values(game.tallies).reduce((acc, n) => acc + n, 0)
   );
 
+  const submitCustom = (playNow: boolean, e?: FormEvent) => {
+    e?.preventDefault();
+    const clean = customText.trim();
+    if (clean.length < 3) return;
+    playFoley('ding');
+    onAction('add_question', { text: clean, playNow });
+    setCustomText('');
+    setShowAddForm(false);
+  };
+
   return (
     <div className="game-stage-card anim-pop-in">
-      <div className="game-stage-header">
-        <div>
-          <span className="phase-badge">Most Likely • Round {game.roundNumber}</span>
-          <h1 style={{ margin: '8px 0 0', fontFamily: 'var(--font-display)', fontSize: '1.55rem' }}>
-            {game.prompt}
-          </h1>
+      {/* Top Bar: Pack Switcher + Add Question Trigger */}
+      <div className="game-stage-header" style={{ marginBottom: 14 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+          {PACKS.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              className={`btn btn-sm ${game.pack === p.id ? 'btn-orange' : 'btn-dark'}`}
+              onClick={() => {
+                playFoley('pop');
+                onAction('set_pack', { pack: p.id });
+              }}
+            >
+              {p.label}
+            </button>
+          ))}
         </div>
+
+        <button
+          type="button"
+          id="ml-toggle-add-btn"
+          className="btn btn-peach btn-sm"
+          onClick={() => {
+            playFoley('pop');
+            setShowAddForm((v) => !v);
+          }}
+        >
+          {showAddForm ? 'Close' : '+ Add Question'}
+          {game.customQueueCount > 0 ? ` (${game.customQueueCount})` : ''}
+        </button>
       </div>
 
-      {/* PHASE 1: SECRET VOTE */}
+      {/* Optional Add Your Own Question Drawer */}
+      {showAddForm && (
+        <form
+          onSubmit={(e) => submitCustom(true, e)}
+          className="peach-card anim-pop-in"
+          style={{ padding: 14, marginBottom: 16, display: 'flex', flexDirection: 'column', gap: 10 }}
+        >
+          <label htmlFor="ml-custom-q" style={{ fontWeight: 800, fontSize: '0.9rem' }}>
+            Write your own question for the group:
+          </label>
+          <input
+            id="ml-custom-q"
+            className="field-input field-input-light"
+            placeholder='e.g. "Who is most likely to..."'
+            value={customText}
+            onChange={(e) => setCustomText(e.target.value)}
+            maxLength={160}
+            autoFocus
+          />
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button type="submit" className="btn btn-orange btn-sm" disabled={customText.trim().length < 3}>
+              Ask Right Now
+            </button>
+            <button
+              type="button"
+              className="btn btn-dark btn-sm"
+              disabled={customText.trim().length < 3}
+              onClick={() => submitCustom(false)}
+            >
+              Add to Queue
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Big Prompt Card */}
+      <div
+        className="peach-card anim-pop-in"
+        style={{
+          padding: '22px 20px',
+          marginBottom: 18,
+          background: game.isSpicy ? '#ffb399' : 'var(--card-mostlikely)',
+          textAlign: 'center'
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+          <span className="tag-chip">Round {game.roundNumber}</span>
+          {game.isSpicy && <span className="tag-chip tag-chip-new">🔥 SPICY</span>}
+          {game.addedBy && <span className="tag-chip">✍️ Added by {game.addedBy}</span>}
+        </div>
+        <h1
+          style={{
+            margin: 0,
+            fontFamily: 'var(--font-display)',
+            fontSize: 'clamp(1.4rem, 3.2vw, 2rem)',
+            lineHeight: 1.15,
+            color: 'var(--ink-dark)'
+          }}
+        >
+          {game.prompt}
+        </h1>
+      </div>
+
+      {/* PHASE 1: TAP TO VOTE */}
       {game.phase === 'vote' && (
         <div>
-          <p style={{ marginTop: 0, color: 'var(--text-secondary)', fontWeight: 600 }}>
-            Tap who fits best! Votes stay hidden until everyone locks in ({game.votedIds.length}/
-            {snapshot.players.length} voted).
-          </p>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
+            <span style={{ color: 'var(--text-secondary)', fontWeight: 700, fontSize: '0.92rem' }}>
+              Tap who fits best ({game.votedIds.length}/{snapshot.players.length} voted)
+            </span>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => {
+                playFoley('pop');
+                onAction('next_prompt');
+              }}
+            >
+              Skip Question ↻
+            </button>
+          </div>
 
           <div className="vote-grid">
             {snapshot.players.map((p, idx) => {
@@ -53,25 +167,26 @@ export function MostLikelyGame({ snapshot, game, frame, onAction, onNextRound }:
                     onAction('cast_vote', { targetId: p.id });
                   }}
                 >
-                  <PlayerAvatar avatar={p.avatar} frame={frame + idx} size={42} />
+                  <PlayerAvatar avatar={p.avatar} frame={frame + idx} size={44} />
                   <span>{p.name}</span>
-                  {picked && <span style={{ fontSize: '0.75rem' }}>✓ Picked</span>}
+                  {picked && <span style={{ fontSize: '0.75rem' }}>✓ Voted</span>}
                 </button>
               );
             })}
           </div>
 
           {isHost && (
-            <div style={{ textAlign: 'right', marginTop: 12 }}>
+            <div style={{ textAlign: 'right', marginTop: 14 }}>
               <button
                 type="button"
+                id="ml-reveal-btn"
                 className="btn btn-orange"
                 onClick={() => {
                   playFoley('celebrate');
                   onAction('reveal');
                 }}
               >
-                Reveal Crowd Verdict →
+                Reveal Votes →
               </button>
             </div>
           )}
@@ -81,16 +196,13 @@ export function MostLikelyGame({ snapshot, game, frame, onAction, onNextRound }:
       {/* PHASE 2: BAR RACE REVEAL */}
       {game.phase === 'reveal' && (
         <div>
-          <div className="peach-card anim-pop-in" style={{ padding: 18, textAlign: 'center', marginBottom: 16 }}>
-            <span className="stamp-badge anim-stamp">CROWNED BY THE ROOM</span>
-            <h2 style={{ fontFamily: 'var(--font-display)', fontSize: '1.7rem', margin: '10px 0 4px' }}>
+          <div style={{ textAlign: 'center', marginBottom: 14 }}>
+            <span className="stamp-badge anim-stamp">
+              👑{' '}
               {game.winnerIds
                 .map((id) => snapshot.players.find((p) => p.id === id)?.name ?? '')
-                .join(' & ') || 'No votes cast'}
-            </h2>
-            <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>
-              Everyone who matched the majority pick earned +2 pts!
-            </div>
+                .join(' & ') || 'No Votes'}
+            </span>
           </div>
 
           <div className="race-list">
@@ -122,33 +234,19 @@ export function MostLikelyGame({ snapshot, game, frame, onAction, onNextRound }:
               })}
           </div>
 
-          {isHost && (
-            <div style={{ display: 'flex', gap: 8, marginTop: 18, flexWrap: 'wrap' }}>
-              <label htmlFor="custom-ml-prompt" className="visually-hidden">
-                Optional custom Most Likely prompt
-              </label>
-              <input
-                id="custom-ml-prompt"
-                className="field-input"
-                style={{ flex: '1 1 220px' }}
-                placeholder="Optional: write your own custom prompt for next round..."
-                value={customPrompt}
-                onChange={(e) => setCustomPrompt(e.target.value)}
-                maxLength={140}
-              />
-              <button
-                type="button"
-                className="btn btn-orange"
-                onClick={() => {
-                  playFoley('celebrate');
-                  onNextRound(customPrompt.trim() ? { prompt: customPrompt.trim() } : undefined);
-                  setCustomPrompt('');
-                }}
-              >
-                Next Prompt →
-              </button>
-            </div>
-          )}
+          <div style={{ textAlign: 'center', marginTop: 18 }}>
+            <button
+              type="button"
+              id="ml-next-btn"
+              className="btn btn-orange"
+              onClick={() => {
+                playFoley('pop');
+                onAction('next_prompt');
+              }}
+            >
+              Next Question →
+            </button>
+          </div>
         </div>
       )}
     </div>

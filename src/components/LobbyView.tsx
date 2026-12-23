@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { GameId, PlayStyle, RoomSnapshot } from '../../worker/types';
+import type { GameId, RoomSnapshot } from '../../worker/types';
 import { GAMES_CATALOG, getGameMeta, type GameMeta } from '../data/games';
 import { getInviteLink } from '../net/roomClient';
 import { GameMascot, PlayerAvatar } from './DoodleMascots';
@@ -8,11 +8,7 @@ import { playFoley } from '../utils/fps24';
 interface Props {
   snapshot: RoomSnapshot;
   frame: number;
-  onUpdateRoom: (patch: {
-    targetPlayers?: number;
-    playStyle?: PlayStyle;
-    selectedGame?: GameId;
-  }) => void;
+  onUpdateRoom: (patch: { targetPlayers?: number; selectedGame?: GameId }) => void;
   onAddBot: () => void;
   onRemoveBot: (botId: string) => void;
   onStartGame: (gameId: GameId) => void;
@@ -70,7 +66,7 @@ export function LobbyView({
               {snapshot.players.length} / {snapshot.targetPlayers} Players Joined
             </div>
             <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
-              Send the invite link so friends hop right into this room
+              Share the link so friends hop straight into your room
             </div>
           </div>
         </div>
@@ -102,7 +98,7 @@ export function LobbyView({
       </div>
 
       <div className="lobby-layout">
-        {/* Left: Player Roster & Room Settings */}
+        {/* Left: Player Roster */}
         <section className="surface-panel anim-pop-in">
           <div
             style={{
@@ -162,7 +158,7 @@ export function LobbyView({
                       {p.name} {p.id === snapshot.yourPlayerId ? '(You)' : ''}
                     </div>
                     <div className="player-meta">
-                      {p.isHost ? 'Room Host' : p.isBot ? 'Playful Bot' : p.connected ? 'Ready' : 'Reconnecting...'}
+                      {p.isHost ? 'Host' : p.isBot ? 'Bot' : p.connected ? 'Ready' : 'Reconnecting...'}
                     </div>
                   </div>
                 </div>
@@ -184,77 +180,46 @@ export function LobbyView({
 
             {Array.from({ length: openSlots }).map((_, idx) => (
               <li key={`open-${idx}`} className="player-row slot-empty">
-                Waiting for friend #{snapshot.players.length + idx + 1} via invite link...
+                Waiting for friend #{snapshot.players.length + idx + 1}...
               </li>
             ))}
           </ul>
 
           {isHost && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 16 }}>
+            <div style={{ marginTop: 14 }}>
               <button
                 type="button"
                 id="add-bot-btn"
                 className="btn btn-dark btn-sm"
+                style={{ width: '100%' }}
                 disabled={snapshot.players.length >= 12}
                 onClick={() => {
                   playFoley('pop');
                   onAddBot();
                 }}
               >
-                + Add Bot Player (for solo testing or extra seats)
+                + Add Bot Player
               </button>
-
-              <div>
-                <div className="field-label" style={{ marginBottom: 6 }}>
-                  Room Play Style
-                </div>
-                <div className="mode-pills">
-                  {(
-                    [
-                      ['mixed', 'Voice + Text'],
-                      ['silent', 'Silent / Text'],
-                      ['voice', 'Out Loud']
-                    ] as const
-                  ).map(([val, label]) => (
-                    <button
-                      key={val}
-                      type="button"
-                      className="mode-pill-btn"
-                      aria-pressed={snapshot.playStyle === val}
-                      onClick={() => onUpdateRoom({ playStyle: val })}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
             </div>
           )}
         </section>
 
-        {/* Right: Game Selector & Start */}
+        {/* Right: 4-Game Launcher */}
         <section className="surface-panel anim-pop-in" style={{ animationDelay: '60ms' }}>
           <div className="section-head" style={{ marginBottom: 14 }}>
             <div>
               <h2 className="section-title" style={{ fontSize: '1.35rem' }}>
-                Choose a Game to Launch
+                Pick a Game &amp; Play
               </h2>
               <p className="section-sub">
                 {isHost
-                  ? 'Tap any game card, check rules with ?, then launch for the whole room.'
-                  : `Host selected ${activeGameMeta.name} — waiting for them to launch!`}
+                  ? 'Tap any game and launch — switch anytime.'
+                  : `Host picked ${activeGameMeta.name} — starting soon!`}
               </p>
             </div>
-            <button
-              type="button"
-              className="btn btn-dark btn-sm"
-              onClick={() => onOpenHelp(activeGameMeta)}
-            >
-              ? How to Play {activeGameMeta.name}
-            </button>
           </div>
 
-          <div className="games-grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(215px, 1fr))' }}>
+          <div className="games-grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}>
             {GAMES_CATALOG.map((game, idx) => {
               const selected = snapshot.selectedGame === game.id;
               return (
@@ -268,11 +233,11 @@ export function LobbyView({
                       <div className="game-tile-mascot" style={{ width: 50, height: 50 }}>
                         <GameMascot gameId={game.id} frame={frame + idx} size={38} />
                       </div>
-                      <span className="tag-chip">
-                        {game.minPlayers}+ players
+                      <span className={`tag-chip ${game.badge?.includes('Spicy') ? 'tag-chip-new' : ''}`}>
+                        {game.badge ?? `${game.minPlayers}+ players`}
                       </span>
                     </div>
-                    <h3 className="game-tile-name" style={{ fontSize: '1.14rem', marginTop: 8 }}>
+                    <h3 className="game-tile-name" style={{ fontSize: '1.16rem', marginTop: 8 }}>
                       {game.name}
                     </h3>
                     <p className="game-tile-tagline" style={{ fontSize: '0.82rem' }}>
@@ -293,7 +258,7 @@ export function LobbyView({
                         {selected ? '✓ Selected' : 'Select'}
                       </button>
                     ) : (
-                      <span className="tag-chip">{selected ? 'Selected' : `${game.minPlayers}–${game.maxPlayers}p`}</span>
+                      <span className="tag-chip">{selected ? 'Selected' : `${game.minPlayers}+ players`}</span>
                     )}
                     <button
                       type="button"
@@ -325,8 +290,7 @@ export function LobbyView({
             }}
           >
             <div style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
-              Selected: <strong style={{ color: 'var(--peach-200)' }}>{activeGameMeta.name}</strong> (needs{' '}
-              {activeGameMeta.minPlayers}+ players)
+              Ready: <strong style={{ color: 'var(--peach-200)' }}>{activeGameMeta.name}</strong>
             </div>
             {isHost ? (
               <button
@@ -341,10 +305,10 @@ export function LobbyView({
               >
                 {snapshot.players.length < activeGameMeta.minPlayers
                   ? `Need ${activeGameMeta.minPlayers - snapshot.players.length} more player(s)`
-                  : `Launch ${activeGameMeta.name} →`}
+                  : `Play ${activeGameMeta.name} →`}
               </button>
             ) : (
-              <span className="phase-badge">Waiting for Host to Launch...</span>
+              <span className="phase-badge">Waiting for Host...</span>
             )}
           </div>
         </section>

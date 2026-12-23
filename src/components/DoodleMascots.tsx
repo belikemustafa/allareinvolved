@@ -1,6 +1,6 @@
 import type { AvatarId, GameId } from '../../worker/types';
 
-/* 24fps-animated hand-drawn SVG mascots for each of the 7 games + 12 player avatars */
+/* 24fps-animated hand-drawn SVG mascots for the 4 games + 12 player avatars */
 
 export function GameMascot({
   gameId,
@@ -24,9 +24,24 @@ export function GameMascot({
       style={{ overflow: 'visible' }}
     >
       <g transform={`translate(0 ${bob}) rotate(${tilt} 32 32)`}>
+        {gameId === 'most-likely' && (
+          <>
+            <path
+              d="M12 42 L16 18 L26 29 L32 14 L38 29 L48 18 L52 42 Z"
+              fill="#ff8a2b"
+              stroke="#14110f"
+              strokeWidth="3"
+              strokeLinejoin="round"
+            />
+            <rect x="12" y="42" width="40" height="8" rx="3" fill="#14110f" />
+            <circle cx="32" cy="14" r="3" fill="#fff5e4" stroke="#14110f" strokeWidth="2" />
+            <circle cx="16" cy="18" r="2.5" fill="#fff5e4" stroke="#14110f" strokeWidth="2" />
+            <circle cx="48" cy="18" r="2.5" fill="#fff5e4" stroke="#14110f" strokeWidth="2" />
+          </>
+        )}
+
         {gameId === 'impostor' && (
           <>
-            {/* Detective fedora + sneaky peeking eyes (inspired by screenshot 1) */}
             <path
               d="M12 36 C16 33, 48 33, 52 36 C56 38, 52 43, 32 43 C12 43, 8 38, 12 36 Z"
               fill="#14110f"
@@ -39,7 +54,6 @@ export function GameMascot({
               strokeLinejoin="round"
             />
             <path d="M19 31 Q32 34 46 31" stroke="#ff7a1a" strokeWidth="4" fill="none" />
-            {/* Shifty eyes peeking under brim */}
             <ellipse cx="24" cy="49" rx="5.5" ry="4" fill="#fff8ef" stroke="#14110f" strokeWidth="2.4" />
             <ellipse cx="40" cy="49" rx="5.5" ry="4" fill="#fff8ef" stroke="#14110f" strokeWidth="2.4" />
             <circle cx={f < 2 ? 26 : 22} cy="49" r="2.2" fill="#14110f" />
@@ -49,7 +63,6 @@ export function GameMascot({
 
         {gameId === 'tilt-it' && (
           <>
-            {/* Animated tilting phone with motion lines */}
             <g transform={`rotate(${f < 2 ? -12 : 10} 32 32)`}>
               <rect
                 x="15"
@@ -74,7 +87,6 @@ export function GameMascot({
                 TILT!
               </text>
             </g>
-            {/* Comic motion arcs */}
             <path d="M8 22 Q5 31 10 40" stroke="#14110f" strokeWidth="2.6" strokeLinecap="round" fill="none" />
             <path d="M56 22 Q59 31 54 40" stroke="#14110f" strokeWidth="2.6" strokeLinecap="round" fill="none" />
           </>
@@ -82,7 +94,6 @@ export function GameMascot({
 
         {gameId === 'who-am-i' && (
           <>
-            {/* Smiling character with '?' sticky note stuck to forehead */}
             <circle cx="32" cy="36" r="20" fill="#fff5e4" stroke="#14110f" strokeWidth="3" />
             <rect
               x="19"
@@ -109,97 +120,6 @@ export function GameMascot({
             <circle cx="24" cy="40" r="2.4" fill="#14110f" />
             <circle cx="40" cy="40" r="2.4" fill="#14110f" />
             <path d="M26 47 Q32 52 38 47" stroke="#14110f" strokeWidth="2.6" strokeLinecap="round" fill="none" />
-          </>
-        )}
-
-        {gameId === 'one-in-hundred' && (
-          <>
-            {/* Mini crowd of 5 little figures where the middle one shines */}
-            {[12, 22, 42, 52].map((cx, i) => (
-              <g key={cx} opacity={f === i ? 0.35 : 0.72}>
-                <circle cx={cx} cy="26" r="5" fill="#14110f" />
-                <path d={`M${cx - 6} 44 Q${cx} 33 ${cx + 6} 44`} fill="#14110f" />
-              </g>
-            ))}
-            <g transform={`translate(0 ${f % 2 === 0 ? -3 : 0})`}>
-              <circle cx="32" cy="21" r="7" fill="#ff7a1a" stroke="#14110f" strokeWidth="2.6" />
-              <path d="M22 48 Q32 31 42 48 Z" fill="#ff7a1a" stroke="#14110f" strokeWidth="2.6" />
-              <text
-                x="32"
-                y="58"
-                textAnchor="middle"
-                fontFamily="'JetBrains Mono', monospace"
-                fontWeight="800"
-                fontSize="11"
-                fill="#14110f"
-              >
-                1/100
-              </text>
-            </g>
-          </>
-        )}
-
-        {gameId === 'spectrum' && (
-          <>
-            {/* Semicircle dial with sweeping animated needle */}
-            <path
-              d="M8 44 A24 24 0 0 1 56 44 Z"
-              fill="#fff5e4"
-              stroke="#14110f"
-              strokeWidth="3"
-            />
-            <path d="M26 21 A24 24 0 0 1 38 21 L32 44 Z" fill="#ff7a1a" />
-            <line
-              x1="32"
-              y1="44"
-              x2={f === 0 ? 18 : f === 1 ? 30 : f === 2 ? 46 : 36}
-              y2={f === 0 ? 25 : f === 1 ? 18 : f === 2 ? 26 : 19}
-              stroke="#14110f"
-              strokeWidth="3.5"
-              strokeLinecap="round"
-            />
-            <circle cx="32" cy="44" r="5" fill="#14110f" />
-          </>
-        )}
-
-        {gameId === 'bluff-check' && (
-          <>
-            {/* Winking theatrical mask / truth-vs-bluff card */}
-            <rect
-              x="10"
-              y="14"
-              width="44"
-              height="36"
-              rx="12"
-              fill="#fff5e4"
-              stroke="#14110f"
-              strokeWidth="3"
-            />
-            {/* Left eye open, right eye winking */}
-            <circle cx="23" cy="30" r="3.4" fill="#14110f" />
-            {f % 2 === 0 ? (
-              <path d="M36 30 Q41 26 46 30" stroke="#14110f" strokeWidth="3" strokeLinecap="round" fill="none" />
-            ) : (
-              <circle cx="41" cy="30" r="3.4" fill="#14110f" />
-            )}
-            <path d="M23 41 Q32 46 41 39" stroke="#ff7a1a" strokeWidth="3.2" strokeLinecap="round" fill="none" />
-          </>
-        )}
-
-        {gameId === 'most-likely' && (
-          <>
-            {/* Hand-drawn crown bouncing above podium */}
-            <path
-              d="M12 42 L16 18 L26 29 L32 14 L38 29 L48 18 L52 42 Z"
-              fill="#ff8a2b"
-              stroke="#14110f"
-              strokeWidth="3"
-              strokeLinejoin="round"
-            />
-            <rect x="12" y="42" width="40" height="8" rx="3" fill="#14110f" />
-            <circle cx="32" cy="14" r="3" fill="#fff5e4" stroke="#14110f" strokeWidth="2" />
-            <circle cx="16" cy="18" r="2.5" fill="#fff5e4" stroke="#14110f" strokeWidth="2" />
-            <circle cx="48" cy="18" r="2.5" fill="#fff5e4" stroke="#14110f" strokeWidth="2" />
           </>
         )}
       </g>

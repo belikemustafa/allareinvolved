@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import type { AvatarId, GameId, PlayStyle } from '../../worker/types';
+import type { AvatarId, GameId } from '../../worker/types';
 import { ALL_AVATARS } from '../data/decks';
 import { GAMES_CATALOG, type GameMeta } from '../data/games';
 import { GameMascot, PlayerAvatar } from './DoodleMascots';
@@ -15,7 +15,6 @@ interface Props {
     name: string;
     avatar: AvatarId;
     targetPlayers: number;
-    playStyle: PlayStyle;
     selectedGame: GameId;
   }) => void;
   onJoinRoom: (opts: { roomCode: string; name: string; avatar: AvatarId }) => void;
@@ -34,12 +33,9 @@ export function HomeView({
 }: Props) {
   const [tab, setTab] = useState<'host' | 'join'>(initialRoomCode ? 'join' : 'host');
   const [name, setName] = useState(defaultName);
-  const [avatarIdx, setAvatarIdx] = useState(
-    Math.max(0, ALL_AVATARS.indexOf(defaultAvatar))
-  );
+  const [avatarIdx, setAvatarIdx] = useState(Math.max(0, ALL_AVATARS.indexOf(defaultAvatar)));
   const [targetPlayers, setTargetPlayers] = useState(4);
-  const [playStyle, setPlayStyle] = useState<PlayStyle>('mixed');
-  const [selectedGame, setSelectedGame] = useState<GameId>('impostor');
+  const [selectedGame, setSelectedGame] = useState<GameId>('most-likely');
   const [joinCode, setJoinCode] = useState(initialRoomCode);
 
   const avatar = ALL_AVATARS[avatarIdx % ALL_AVATARS.length];
@@ -57,7 +53,6 @@ export function HomeView({
       name: cleanName,
       avatar,
       targetPlayers,
-      playStyle,
       selectedGame
     });
   };
@@ -77,20 +72,21 @@ export function HomeView({
         {/* Left: Animated 24fps Studio Hero */}
         <div className="hero-stage anim-pop-in">
           <div className="hero-kicker">
-            <span>7 LIVE MULTIPLAYER GAMES</span>
+            <span>4 SIMPLE PARTY GAMES</span>
             <span>•</span>
             <span>24 FPS HAND-ANIMATED</span>
           </div>
           <h1 className="hero-heading">
-            Everyone in. <em>One invite link.</em>
+            Everyone in. <em>Zero complicated rules.</em>
           </h1>
           <p className="hero-copy">
-            Pick how many friends are playing, send a link or QR code, and jump straight into
-            Impostor, Tilt It, Who am I?, 1 in 100, Spectrum Dial, Bluff Check, and Most Likely —
-            works whether you are shouting in the same room or playing silently over text.
+            Pick how many friends are playing, send one invite link, and jump straight into{' '}
+            <strong>Most Likely</strong> (with Chill &amp; Naughty 🔥 decks),{' '}
+            <strong>Impostor</strong>, <strong>Tilt It</strong>, and <strong>Who am I?</strong> —
+            plus add your own custom questions &amp; clues anytime.
           </p>
 
-          <div className="hero-cast-strip" aria-label="Animated character cast preview">
+          <div className="hero-cast-strip" aria-label="Animated game mascots">
             {GAMES_CATALOG.map((g, idx) => (
               <button
                 key={g.id}
@@ -111,20 +107,19 @@ export function HomeView({
                 <div
                   className="anim-mascot-boil"
                   style={{
-                    width: 48,
-                    height: 48,
-                    borderRadius: 14,
+                    width: 54,
+                    height: 54,
+                    borderRadius: 15,
                     background: g.cardColorVar,
-                    border:
-                      selectedGame === g.id ? '3px solid #fbf6f0' : '2px solid #14110f',
+                    border: selectedGame === g.id ? '3px solid #fbf6f0' : '2px solid #14110f',
                     display: 'grid',
                     placeItems: 'center',
                     animationDelay: `${idx * 83}ms`
                   }}
                 >
-                  <GameMascot gameId={g.id} frame={frame + idx} size={36} />
+                  <GameMascot gameId={g.id} frame={frame + idx} size={40} />
                 </div>
-                <span className="hero-cast-tag">{g.name.split(' ')[0]}</span>
+                <span className="hero-cast-tag">{g.name}</span>
               </button>
             ))}
           </div>
@@ -134,7 +129,7 @@ export function HomeView({
           </div>
         </div>
 
-        {/* Right: Host / Join Card with Player Count Stepper */}
+        {/* Right: Host / Join Card */}
         <div className="setup-card anim-pop-in" style={{ animationDelay: '60ms' }}>
           <div className="segmented-tabs" role="tablist" aria-label="Start or join a game room">
             <button
@@ -159,7 +154,7 @@ export function HomeView({
                 setTab('join');
               }}
             >
-              Join with Link / Code
+              Join with Code
             </button>
           </div>
 
@@ -176,7 +171,7 @@ export function HomeView({
                 </button>
                 <div className="field-group" style={{ flex: 1 }}>
                   <label htmlFor="host-name-input" className="field-label">
-                    Your Display Name (tap avatar to switch)
+                    Your Name (tap avatar to switch)
                   </label>
                   <input
                     id="host-name-input"
@@ -226,7 +221,6 @@ export function HomeView({
                     </button>
                   </div>
 
-                  {/* Live 24fps animated crowd preview responding to player count */}
                   <div className="crowd-dots-preview" aria-hidden="true">
                     {Array.from({ length: targetPlayers }).map((_, idx) => (
                       <div
@@ -245,32 +239,6 @@ export function HomeView({
                 </div>
               </div>
 
-              <div className="field-group">
-                <span className="field-label">How is the group playing?</span>
-                <div className="mode-pills">
-                  {(
-                    [
-                      ['mixed', 'Voice + Text'],
-                      ['silent', 'Silent / Text'],
-                      ['voice', 'Out Loud']
-                    ] as const
-                  ).map(([val, label]) => (
-                    <button
-                      key={val}
-                      type="button"
-                      className="mode-pill-btn"
-                      aria-pressed={playStyle === val}
-                      onClick={() => {
-                        playFoley('pop');
-                        setPlayStyle(val);
-                      }}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
               <button
                 type="submit"
                 id="create-room-btn"
@@ -280,7 +248,7 @@ export function HomeView({
               >
                 {busy
                   ? 'Opening Room...'
-                  : `Create Room & Get Invite Link (${GAMES_CATALOG.find((g) => g.id === selectedGame)?.name})`}
+                  : `Create Room & Invite Friends (${GAMES_CATALOG.find((g) => g.id === selectedGame)?.name})`}
               </button>
             </form>
           ) : (
@@ -296,7 +264,7 @@ export function HomeView({
                 </button>
                 <div className="field-group" style={{ flex: 1 }}>
                   <label htmlFor="join-name-input" className="field-label">
-                    Your Display Name
+                    Your Name
                   </label>
                   <input
                     id="join-name-input"
@@ -312,7 +280,7 @@ export function HomeView({
 
               <div className="field-group">
                 <label htmlFor="join-code-input" className="field-label">
-                  Room Code (or open a friend&apos;s invite link)
+                  Room Code
                 </label>
                 <input
                   id="join-code-input"
@@ -345,18 +313,18 @@ export function HomeView({
         </div>
       </section>
 
-      {/* 7 Game Cards Showcase */}
+      {/* 4 Game Cards Showcase */}
       <section aria-labelledby="games-catalog-heading">
         <div className="section-head">
           <div>
             <h2 id="games-catalog-heading" className="section-title">
-              Pick Your Starting Game
+              Pick a Game
             </h2>
             <p className="section-sub">
-              Switch games anytime inside your room without sending a new invite link.
+              Switch between all 4 games inside your room anytime.
             </p>
           </div>
-          <span className="phase-badge">7 Party Games Ready</span>
+          <span className="phase-badge">4 Party Games</span>
         </div>
 
         <div className="games-grid">
@@ -380,7 +348,7 @@ export function HomeView({
                       {game.badge && (
                         <span
                           className={`tag-chip ${
-                            game.badge === 'New' || game.badge === 'Added' ? 'tag-chip-new' : ''
+                            game.badge.includes('Spicy') ? 'tag-chip-new' : ''
                           }`}
                         >
                           {game.badge}
@@ -408,7 +376,7 @@ export function HomeView({
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
                   >
-                    {isSelected ? '✓ Selected for Room' : `Choose ${game.name}`}
+                    {isSelected ? '✓ Selected' : `Choose ${game.name}`}
                   </button>
                   <button
                     type="button"

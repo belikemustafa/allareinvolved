@@ -14,8 +14,9 @@ interface Props {
 export function TiltItGame({ snapshot, game, frame, onAction }: Props) {
   const [secondsLeft, setSecondsLeft] = useState(game.roundDurationSec);
   const [flash, setFlash] = useState<'correct' | 'skip' | null>(null);
-  const [tiltSensorOn, setTiltSensorOn] = useState(false);
+  const [tiltOn, setTiltOn] = useState(false);
   const [clueDraft, setClueDraft] = useState('');
+  const [wordDraft, setWordDraft] = useState('');
   const tiltCooldownRef = useRef(0);
   const endedRef = useRef(false);
 
@@ -24,7 +25,6 @@ export function TiltItGame({ snapshot, game, frame, onAction }: Props) {
   const guesser = snapshot.players.find((p) => p.id === game.guesserId);
   const isGuesser = game.guesserId === snapshot.yourPlayerId;
 
-  // Countdown timer
   useEffect(() => {
     endedRef.current = false;
     if (game.phase !== 'playing' || !game.endsAt) {
@@ -49,10 +49,9 @@ export function TiltItGame({ snapshot, game, frame, onAction }: Props) {
     playFoley(outcome === 'correct' ? 'ding' : 'skip');
     setFlash(outcome);
     onAction('answer', { outcome });
-    window.setTimeout(() => setFlash(null), 260);
+    window.setTimeout(() => setFlash(null), 240);
   };
 
-  // Keyboard shortcuts (ArrowDown = Got It, ArrowUp = Skip)
   useEffect(() => {
     if (game.phase !== 'playing' || (!isGuesser && !isHost)) return;
     const onKey = (e: KeyboardEvent) => {
@@ -69,20 +68,15 @@ export function TiltItGame({ snapshot, game, frame, onAction }: Props) {
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  // Real phone forehead tilt sensor (DeviceOrientationEvent)
   useEffect(() => {
-    if (!tiltSensorOn || game.phase !== 'playing' || !isGuesser) return;
+    if (!tiltOn || game.phase !== 'playing' || !isGuesser) return;
     const onOrientation = (e: DeviceOrientationEvent) => {
-      const gamma = e.gamma; // landscape forehead tilt
-      const beta = e.beta;   // portrait forehead tilt
       const now = Date.now();
       if (now < tiltCooldownRef.current) return;
-
-      // Tilt forward/down -> Correct; Tilt backward/up -> Skip
-      if ((beta !== null && beta < 28 && beta > -20) || (gamma !== null && gamma > 55)) {
+      if ((e.beta !== null && e.beta < 28 && e.beta > -20) || (e.gamma !== null && e.gamma > 55)) {
         tiltCooldownRef.current = now + 1100;
         triggerOutcome('correct');
-      } else if ((beta !== null && beta > 135) || (gamma !== null && gamma < -55)) {
+      } else if ((e.beta !== null && e.beta > 135) || (e.gamma !== null && e.gamma < -55)) {
         tiltCooldownRef.current = now + 1100;
         triggerOutcome('skip');
       }
@@ -91,23 +85,31 @@ export function TiltItGame({ snapshot, game, frame, onAction }: Props) {
     return () => window.removeEventListener('deviceorientation', onOrientation);
   });
 
-  const enableMotionSensor = async () => {
+  const enableTilt = async () => {
     const devOri = DeviceOrientationEvent as unknown as {
       requestPermission?: () => Promise<'granted' | 'denied'>;
     };
     if (typeof devOri?.requestPermission === 'function') {
       try {
         const perm = await devOri.requestPermission();
-        if (perm === 'granted') setTiltSensorOn(true);
+        if (perm === 'granted') setTiltOn(true);
       } catch {
         // Ignored
       }
     } else {
-      setTiltSensorOn(true);
+      setTiltOn(true);
     }
   };
 
-  const sendLiveClue = (e: FormEvent) => {
+  const addCustomWord = (e: FormEvent) => {
+    e.preventDefault();
+    if (wordDraft.trim().length < 2) return;
+    playFoley('ding');
+    onAction('add_word', { word: wordDraft.trim() });
+    setWordDraft('');
+  };
+
+  const sendClue = (e: FormEvent) => {
     e.preventDefault();
     if (!clueDraft.trim()) return;
     playFoley('pop');
@@ -120,100 +122,103 @@ export function TiltItGame({ snapshot, game, frame, onAction }: Props) {
       <div className="game-stage-header">
         <div>
           <span className="phase-badge">Tilt It • {game.category}</span>
-          <h1 style={{ margin: '8px 0 0', fontFamily: 'var(--font-display)', fontSize: '1.6rem' }}>
-            {game.phase === 'ready' && `${guesser?.name ?? 'Player'} is Up to Guess!`}
-            {game.phase === 'playing' && (isGuesser ? 'Guess the Word!' : `Give Clues to ${guesser?.name}!`)}
-            {game.phase === 'round-summary' && `Time's Up! ${game.roundScore} Correct`}
+          <h1 style={{ margin: '8px 0 0', fontFamily: 'var(--font-display)', fontSize: '1.55rem' }}>
+            {game.phase === 'ready' && `${guesser?.name ?? 'Player'}'s Turn`}
+            {game.phase === 'playing' && (isGuesser ? 'Guess Fast!' : `Give Clues to ${guesser?.name}`)}
+            {game.phase === 'summary' && `Time's Up! +${game.roundScore}`}
           </h1>
         </div>
-
         <div className={`timer-pill ${game.phase === 'playing' && secondsLeft <= 10 ? 'timer-pill-urgent' : ''}`}>
           {secondsLeft}s
         </div>
       </div>
 
-      {/* READY / SETTINGS */}
+      {/* READY */}
       {game.phase === 'ready' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div className="peach-card" style={{ padding: 20, textAlign: 'center' }}>
             {guesser && (
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-                <PlayerAvatar avatar={guesser.avatar} frame={frame} size={42} />
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+                <PlayerAvatar avatar={guesser.avatar} frame={frame} size={40} />
                 <strong style={{ fontSize: '1.25rem', fontFamily: 'var(--font-display)' }}>
-                  {guesser.name}
+                  {guesser.name} is guessing
                 </strong>
               </div>
             )}
-            <p style={{ margin: '6px 0 0', fontWeight: 600 }}>
-              {game.passThePhone
-                ? 'Pass-the-Phone mode: hold phone to forehead so friends see the word. Tilt down = Got It, tilt up = Skip!'
-                : 'Multi-Device mode: everyone else sees the secret word on their own screen and shouts or types rapid clues!'}
-            </p>
+            <div style={{ display: 'flex', justifyContent: 'center', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+              {(isGuesser || isHost) && (
+                <button
+                  type="button"
+                  id="tilt-start-btn"
+                  className="btn btn-orange"
+                  style={{ fontSize: '1.08rem', padding: '12px 28px' }}
+                  onClick={() => {
+                    playFoley('ding');
+                    onAction('begin_round');
+                  }}
+                >
+                  GO! ({game.roundDurationSec}s) →
+                </button>
+              )}
+              {isGuesser && (
+                <button type="button" className="btn btn-dark btn-sm" onClick={enableTilt}>
+                  {tiltOn ? '✓ Tilt Sensor On' : 'Use Phone Tilt'}
+                </button>
+              )}
+            </div>
           </div>
 
           {isHost && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12 }}>
-              <div className="field-group">
-                <label htmlFor="tilt-cat" className="field-label">Category</label>
-                <select
-                  id="tilt-cat"
-                  className="field-select"
-                  value={game.category}
-                  onChange={(e) => onAction('update_settings', { category: e.target.value })}
-                >
-                  {Object.keys(TILT_DECKS).map((c) => (
-                    <option key={c} value={c}>{c}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="field-group">
-                <label htmlFor="tilt-dur" className="field-label">Round Length</label>
-                <select
-                  id="tilt-dur"
-                  className="field-select"
-                  value={game.roundDurationSec}
-                  onChange={(e) =>
-                    onAction('update_settings', { roundDurationSec: Number(e.target.value) })
-                  }
-                >
-                  <option value={30}>30 seconds</option>
-                  <option value={60}>60 seconds</option>
-                  <option value={90}>90 seconds</option>
-                </select>
-              </div>
-              <div className="field-group">
-                <span className="field-label">Device Mode</span>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              {Object.keys(TILT_DECKS).map((cat) => (
                 <button
+                  key={cat}
                   type="button"
-                  className="btn btn-dark"
-                  onClick={() => onAction('update_settings', { passThePhone: !game.passThePhone })}
+                  className={`btn btn-sm ${game.category === cat ? 'btn-peach' : 'btn-dark'}`}
+                  onClick={() => onAction('update_settings', { category: cat })}
                 >
-                  {game.passThePhone ? 'Forehead / Pass Phone' : 'Live Multi-Device'}
+                  {cat === 'Spicy' ? '🔥 Spicy' : cat}
                 </button>
-              </div>
+              ))}
+              <button
+                type="button"
+                className="btn btn-dark btn-sm"
+                onClick={() =>
+                  onAction('update_settings', {
+                    roundDurationSec: game.roundDurationSec === 60 ? 30 : 60
+                  })
+                }
+              >
+                ⏱ {game.roundDurationSec}s
+              </button>
+              <button
+                type="button"
+                className="btn btn-dark btn-sm"
+                onClick={() => onAction('update_settings', { passThePhone: !game.passThePhone })}
+              >
+                {game.passThePhone ? '📱 Forehead Mode' : '🌐 Multi-Device'}
+              </button>
             </div>
           )}
 
-          <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
-            {isGuesser && (
-              <button type="button" className="btn btn-dark" onClick={enableMotionSensor}>
-                {tiltSensorOn ? '✓ Phone Tilt Sensor Active' : 'Enable Phone Tilt Sensor'}
-              </button>
-            )}
-            {(isGuesser || isHost) && (
-              <button
-                type="button"
-                id="tilt-start-btn"
-                className="btn btn-orange"
-                onClick={() => {
-                  playFoley('ding');
-                  onAction('begin_round');
-                }}
-              >
-                Start {game.roundDurationSec}s Round!
-              </button>
-            )}
-          </div>
+          {/* Add Custom Word */}
+          <form onSubmit={addCustomWord} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <label htmlFor="tilt-custom-word" className="visually-hidden">
+              Add a custom word to the deck
+            </label>
+            <input
+              id="tilt-custom-word"
+              className="field-input"
+              style={{ flex: '1 1 200px' }}
+              placeholder={`Add your own word to the deck... (${game.customWordsCount} added)`}
+              value={wordDraft}
+              onChange={(e) => setWordDraft(e.target.value)}
+              maxLength={48}
+            />
+            <button type="submit" className="btn btn-dark" disabled={wordDraft.trim().length < 2}>
+              + Add Word
+            </button>
+          </form>
         </div>
       )}
 
@@ -225,29 +230,17 @@ export function TiltItGame({ snapshot, game, frame, onAction }: Props) {
               flash === 'correct' ? 'flash-correct' : flash === 'skip' ? 'flash-skip' : ''
             }`}
           >
-            <div style={{ fontSize: '0.84rem', fontWeight: 800, textTransform: 'uppercase' }}>
-              Score: {game.roundScore} • {game.category}
-            </div>
-            {game.currentWord ? (
-              <div className="tilt-word">{game.currentWord}</div>
-            ) : (
-              <>
-                <div className="tilt-word">???</div>
-                <div style={{ fontWeight: 700 }}>
-                  Listen to your friends (or read live clues below) and guess!
-                </div>
-              </>
-            )}
+            <div style={{ fontSize: '0.84rem', fontWeight: 800 }}>SCORE: {game.roundScore}</div>
+            <div className="tilt-word">{game.currentWord ?? '???'}</div>
             {flash && (
               <span className="stamp-badge anim-stamp">
-                {flash === 'correct' ? 'GOT IT! +1' : 'SKIPPED'}
+                {flash === 'correct' ? 'GOT IT!' : 'SKIP'}
               </span>
             )}
           </div>
 
-          {/* Live text clues stream (for silent play!) */}
           {game.cluesStream.length > 0 && (
-            <div className="clue-grid" style={{ marginTop: 14 }}>
+            <div className="clue-grid" style={{ marginTop: 12 }}>
               {game.cluesStream.map((c) => (
                 <div key={c.id} className="clue-card anim-pop-in">
                   <div className="clue-card-author">{c.playerName}</div>
@@ -275,88 +268,58 @@ export function TiltItGame({ snapshot, game, frame, onAction }: Props) {
                 style={{ minBlockSize: 64, fontSize: '1.1rem', background: '#ffb1aa' }}
                 onClick={() => triggerOutcome('skip')}
               >
-                ↑ Skip Word
+                ↑ Skip
               </button>
             </div>
           ) : (
-            <form onSubmit={sendLiveClue} style={{ display: 'flex', gap: 8, marginTop: 16 }}>
+            <form onSubmit={sendClue} style={{ display: 'flex', gap: 8, marginTop: 14 }}>
               <label htmlFor="tilt-clue-input" className="visually-hidden">
-                Send a rapid text clue
+                Add a clue
               </label>
               <input
                 id="tilt-clue-input"
                 className="field-input"
-                placeholder="Playing silently? Fire a rapid clue here (don't say the word!)..."
+                placeholder="Drop a quick clue (or shout aloud)..."
                 value={clueDraft}
                 onChange={(e) => setClueDraft(e.target.value)}
                 maxLength={100}
               />
-              <button type="submit" className="btn btn-orange">
-                Send Clue
+              <button type="submit" className="btn btn-orange" disabled={!clueDraft.trim()}>
+                + Clue
               </button>
             </form>
-          )}
-
-          {(isGuesser || isHost) && (
-            <div style={{ marginTop: 12, textAlign: 'right' }}>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => onAction('finish_round')}
-              >
-                End Round Early
-              </button>
-            </div>
           )}
         </div>
       )}
 
       {/* SUMMARY */}
-      {game.phase === 'round-summary' && (
-        <div className="peach-card anim-pop-in" style={{ padding: 22 }}>
-          <div style={{ textAlign: 'center', marginBottom: 14 }}>
-            <span className="stamp-badge anim-stamp">+{game.roundScore} POINTS</span>
-            <h2 style={{ fontFamily: 'var(--font-display)', margin: '10px 0 4px' }}>
-              {guesser?.name}&apos;s Round Recap
-            </h2>
-          </div>
-
-          <div className="clue-grid">
-            {game.roundResults.length === 0 ? (
-              <div style={{ gridColumn: '1 / -1', textAlign: 'center', fontWeight: 700 }}>
-                No words played this round — try again!
-              </div>
-            ) : (
-              game.roundResults.map((r, i) => (
-                <div
-                  key={`${r.word}-${i}`}
-                  className="clue-card"
-                  style={{
-                    background: r.outcome === 'correct' ? '#c8f5d5' : '#ffd2cd'
-                  }}
-                >
-                  <div className="clue-card-author">
-                    {r.outcome === 'correct' ? '✓ Got It' : '✕ Skipped'}
-                  </div>
-                  <div className="clue-card-text">{r.word}</div>
-                </div>
-              ))
-            )}
-          </div>
-
-          {isHost && (
-            <div style={{ textAlign: 'center', marginTop: 18 }}>
-              <button
-                type="button"
-                className="btn btn-orange"
-                onClick={() => {
-                  playFoley('pop');
-                  onAction('next_player');
-                }}
+      {game.phase === 'summary' && (
+        <div className="peach-card anim-pop-in" style={{ padding: 20, textAlign: 'center' }}>
+          <span className="stamp-badge anim-stamp">+{game.roundScore} POINTS</span>
+          <div className="clue-grid" style={{ marginTop: 14, textAlign: 'left' }}>
+            {game.roundResults.map((r, i) => (
+              <div
+                key={`${r.word}-${i}`}
+                className="clue-card"
+                style={{ background: r.outcome === 'correct' ? '#c8f5d5' : '#ffd2cd' }}
               >
-                Pass to Next Player →
-              </button>
-            </div>
+                <div className="clue-card-author">{r.outcome === 'correct' ? '✓ Got It' : '✕ Skip'}</div>
+                <div className="clue-card-text">{r.word}</div>
+              </div>
+            ))}
+          </div>
+          {isHost && (
+            <button
+              type="button"
+              className="btn btn-orange"
+              style={{ marginTop: 16 }}
+              onClick={() => {
+                playFoley('pop');
+                onAction('next_player');
+              }}
+            >
+              Next Player →
+            </button>
           )}
         </div>
       )}

@@ -25,6 +25,15 @@ export class GameRoom implements DurableObject {
       const stored = await this.state.storage.get<InternalRoom>('room');
       this.room = stored ?? createEmptyRoom(roomCode);
       if (!this.room.roomCode) this.room.roomCode = roomCode;
+      // Guard older stored rooms referencing removed games
+      const validGames = ['most-likely', 'impostor', 'tilt-it', 'who-am-i'];
+      if (!validGames.includes(this.room.selectedGame)) {
+        this.room.selectedGame = 'most-likely';
+      }
+      if (this.room.activeGame && !validGames.includes(this.room.activeGame.kind)) {
+        this.room.activeGame = null;
+        this.room.status = 'lobby';
+      }
     }
     return this.room;
   }
@@ -59,7 +68,7 @@ export class GameRoom implements DurableObject {
       try {
         ws.send(raw);
       } catch {
-        // Ignore closed socket
+        // Ignore
       }
     }
   }
@@ -137,7 +146,6 @@ export class GameRoom implements DurableObject {
           ) {
             room.targetPlayers = parsed.targetPlayers;
           }
-          if (parsed.playStyle) room.playStyle = parsed.playStyle;
           if (parsed.selectedGame) room.selectedGame = parsed.selectedGame;
         }
       }
@@ -172,7 +180,6 @@ export class GameRoom implements DurableObject {
         ) {
           room.targetPlayers = parsed.targetPlayers;
         }
-        if (parsed.playStyle) room.playStyle = parsed.playStyle;
         if (parsed.selectedGame) room.selectedGame = parsed.selectedGame;
         await this.persist();
         this.broadcastState();
@@ -185,7 +192,7 @@ export class GameRoom implements DurableObject {
         if (bot) {
           await this.persist();
           this.broadcastState();
-          this.broadcastMessage({ type: 'toast', text: `${bot.name} (Bot) hopped in!` });
+          this.broadcastMessage({ type: 'toast', text: `${bot.name} (Bot) joined!` });
         }
         break;
       }
@@ -200,7 +207,7 @@ export class GameRoom implements DurableObject {
 
       case 'start_game': {
         if (!player.isHost) {
-          this.sendTo(ws, { type: 'error', message: 'Only the host can start the round.' });
+          this.sendTo(ws, { type: 'error', message: 'Only the host can start.' });
           break;
         }
         const err = startGameInRoom(room, parsed.gameId ?? room.selectedGame, parsed.options ?? {});

@@ -1,11 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { AvatarId, GameId, PlayStyle, ReactionEvent, RoomSnapshot } from '../worker/types';
+import type { AvatarId, GameId, ReactionEvent, RoomSnapshot } from '../worker/types';
 import { getGameMeta, type GameMeta } from './data/games';
-import {
-  createNewRoomCode,
-  getOrCreatePlayerId,
-  RoomClient
-} from './net/roomClient';
+import { createNewRoomCode, getOrCreatePlayerId, RoomClient } from './net/roomClient';
 import { isSoundEnabled, playFoley, setSoundEnabled, useSteppedFrame } from './utils/fps24';
 import { ConfettiCanvas } from './components/ConfettiCanvas';
 import { HowToPlayDialog } from './components/HowToPlayDialog';
@@ -13,13 +9,10 @@ import { InviteDialog } from './components/InviteDialog';
 import { HomeView } from './components/HomeView';
 import { LobbyView } from './components/LobbyView';
 import { RoomChatDrawer } from './components/RoomChatDrawer';
+import { MostLikelyGame } from './components/games/MostLikelyGame';
 import { ImpostorGame } from './components/games/ImpostorGame';
 import { TiltItGame } from './components/games/TiltItGame';
 import { WhoAmIGame } from './components/games/WhoAmIGame';
-import { OneInHundredGame } from './components/games/OneInHundredGame';
-import { SpectrumGame } from './components/games/SpectrumGame';
-import { BluffCheckGame } from './components/games/BluffCheckGame';
-import { MostLikelyGame } from './components/games/MostLikelyGame';
 
 export function App() {
   const [calmMotion, setCalmMotion] = useState(false);
@@ -37,10 +30,8 @@ export function App() {
   const toastTimerRef = useRef<number | null>(null);
   const lastPhaseRef = useRef<string>('');
 
-  // True 8fps-on-threes clock inside the 24fps aesthetic for hand-drawn SVG mascots
   const frame = useSteppedFrame(8, !calmMotion);
 
-  // Read optional ?room=CODE from invite URL
   const initialRoomCode = (() => {
     const params = new URLSearchParams(window.location.search);
     return (params.get('room') ?? '').toUpperCase().slice(0, 12);
@@ -53,10 +44,9 @@ export function App() {
     document.documentElement.dataset.motion = calmMotion ? 'calm' : '24fps';
   }, [calmMotion]);
 
-  // Dynamic document title (Modern Web Guidance accessibility)
   useEffect(() => {
     if (!snapshot) {
-      document.title = 'All Are Involved — Animated Multiplayer Party Games';
+      document.title = 'All Are Involved — Simple 24fps Party Games';
     } else if (snapshot.status === 'playing' && snapshot.activeGame) {
       const meta = getGameMeta(snapshot.activeGame.kind);
       document.title = `${meta.name} (${snapshot.roomCode}) | All Are Involved`;
@@ -65,13 +55,12 @@ export function App() {
     }
   }, [snapshot]);
 
-  // Trigger 24fps confetti whenever a game enters a reveal/scoreboard phase
   useEffect(() => {
     const phase = snapshot?.activeGame?.phase ?? '';
     if (
       phase &&
       phase !== lastPhaseRef.current &&
-      (phase === 'reveal' || phase === 'scoreboard' || phase === 'round-summary')
+      (phase === 'reveal' || phase === 'summary')
     ) {
       setConfettiKey((k) => k + 1);
       playFoley('celebrate');
@@ -91,14 +80,12 @@ export function App() {
       name: string;
       avatar: AvatarId;
       targetPlayers?: number;
-      playStyle?: PlayStyle;
       selectedGame?: GameId;
     }) => {
       clientRef.current?.disconnect();
       localStorage.setItem('allareinvolved_name', opts.name);
       localStorage.setItem('allareinvolved_avatar', opts.avatar);
 
-      // Update browser URL cleanly so refreshing keeps you in the room
       const url = new URL(window.location.href);
       url.searchParams.set('room', opts.roomCode);
       window.history.replaceState({}, '', url.toString());
@@ -111,7 +98,6 @@ export function App() {
           name: opts.name,
           avatar: opts.avatar,
           targetPlayers: opts.targetPlayers,
-          playStyle: opts.playStyle,
           selectedGame: opts.selectedGame
         },
         {
@@ -147,7 +133,6 @@ export function App() {
     name: string;
     avatar: AvatarId;
     targetPlayers: number;
-    playStyle: PlayStyle;
     selectedGame: GameId;
   }) => {
     setBusy(true);
@@ -309,6 +294,15 @@ export function App() {
         ) : (
           <div className="game-shell">
             <div>
+              {snapshot.activeGame.kind === 'most-likely' && (
+                <MostLikelyGame
+                  snapshot={snapshot}
+                  game={snapshot.activeGame}
+                  frame={frame}
+                  onAction={sendGameAction}
+                />
+              )}
+
               {snapshot.activeGame.kind === 'impostor' && (
                 <ImpostorGame
                   snapshot={snapshot}
@@ -336,54 +330,8 @@ export function App() {
                   game={snapshot.activeGame}
                   frame={frame}
                   onAction={sendGameAction}
-                  onNextRound={(options) =>
-                    clientRef.current?.send({ type: 'start_game', gameId: 'who-am-i', options })
-                  }
-                />
-              )}
-
-              {snapshot.activeGame.kind === 'one-in-hundred' && (
-                <OneInHundredGame
-                  snapshot={snapshot}
-                  game={snapshot.activeGame}
-                  calm={calmMotion}
-                  onAction={sendGameAction}
                   onNextRound={() =>
-                    clientRef.current?.send({ type: 'start_game', gameId: 'one-in-hundred' })
-                  }
-                />
-              )}
-
-              {snapshot.activeGame.kind === 'spectrum' && (
-                <SpectrumGame
-                  snapshot={snapshot}
-                  game={snapshot.activeGame}
-                  onAction={sendGameAction}
-                  onNextRound={() =>
-                    clientRef.current?.send({ type: 'start_game', gameId: 'spectrum' })
-                  }
-                />
-              )}
-
-              {snapshot.activeGame.kind === 'bluff-check' && (
-                <BluffCheckGame
-                  snapshot={snapshot}
-                  game={snapshot.activeGame}
-                  onAction={sendGameAction}
-                  onNextRound={() =>
-                    clientRef.current?.send({ type: 'start_game', gameId: 'bluff-check' })
-                  }
-                />
-              )}
-
-              {snapshot.activeGame.kind === 'most-likely' && (
-                <MostLikelyGame
-                  snapshot={snapshot}
-                  game={snapshot.activeGame}
-                  frame={frame}
-                  onAction={sendGameAction}
-                  onNextRound={(options) =>
-                    clientRef.current?.send({ type: 'start_game', gameId: 'most-likely', options })
+                    clientRef.current?.send({ type: 'start_game', gameId: 'who-am-i' })
                   }
                 />
               )}
@@ -399,29 +347,21 @@ export function App() {
         )}
       </main>
 
-      {/* Floating 24fps Reactions */}
       <div className="reactions-stage" aria-hidden="true">
         {reactions.map((r) => (
-          <div
-            key={r.id}
-            className="floating-reaction"
-            style={{ left: `${r.xPercent}%` }}
-          >
+          <div key={r.id} className="floating-reaction" style={{ left: `${r.xPercent}%` }}>
             <span className="floating-reaction-emoji">{r.emoji}</span>
             <span className="floating-reaction-name">{r.playerName}</span>
           </div>
         ))}
       </div>
 
-      {/* 24fps Confetti Overlay */}
       <ConfettiCanvas burstKey={confettiKey} calm={calmMotion} />
 
-      {/* Accessible Live Toast */}
       <div aria-live="polite" role="status">
         {toast && <div className="toast-banner anim-pop-in">{toast}</div>}
       </div>
 
-      {/* Native <dialog> Modals */}
       <HowToPlayDialog game={helpGame} onClose={() => setHelpGame(null)} frame={frame} />
       {snapshot && (
         <InviteDialog

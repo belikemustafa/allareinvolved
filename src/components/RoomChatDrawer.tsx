@@ -3,7 +3,7 @@ import type { RoomSnapshot } from '../../worker/types';
 import { PlayerAvatar } from './DoodleMascots';
 import { playFoley } from '../utils/fps24';
 
-const QUICK_REACTIONS = ['😂', '🔥', '🤔', '👏', '👀'];
+const QUICK_REACTIONS = ['😂', '🔥', '👀', '👏', '😈'];
 
 interface Props {
   snapshot: RoomSnapshot;
@@ -40,7 +40,7 @@ export function RoomChatDrawer({ snapshot, frame, onChat, onReact }: Props) {
             Quick Reactions
           </h2>
           <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 700 }}>
-            24 FPS POP
+            24 FPS
           </span>
         </div>
         <div className="reaction-bar">
@@ -62,13 +62,7 @@ export function RoomChatDrawer({ snapshot, frame, onChat, onReact }: Props) {
       </section>
 
       <section className="rail-panel">
-        <h2
-          style={{
-            margin: '0 0 10px',
-            fontFamily: 'var(--font-display)',
-            fontSize: '1.05rem'
-          }}
-        >
+        <h2 style={{ margin: '0 0 10px', fontFamily: 'var(--font-display)', fontSize: '1.05rem' }}>
           Scores ({snapshot.players.length}/{snapshot.targetPlayers})
         </h2>
         <ul className="players-roster">
@@ -98,26 +92,14 @@ export function RoomChatDrawer({ snapshot, frame, onChat, onReact }: Props) {
       </section>
 
       <section className="rail-panel">
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            marginBottom: 4
-          }}
-        >
-          <h2 style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: '1.05rem' }}>
-            Room Chat
-          </h2>
-          <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 700 }}>
-            {snapshot.playStyle === 'silent' ? 'Silent Mode' : 'Voice + Text'}
-          </span>
-        </div>
+        <h2 style={{ margin: '0 0 6px', fontFamily: 'var(--font-display)', fontSize: '1.05rem' }}>
+          Room Chat
+        </h2>
 
         <div className="chat-feed" aria-live="polite">
           {snapshot.chat.length === 0 ? (
             <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', padding: '6px 2px' }}>
-              Drop clues, questions, or banter here whenever you are playing silently!
+              Drop quick messages or jokes anytime!
             </div>
           ) : (
             snapshot.chat.map((m) => (
