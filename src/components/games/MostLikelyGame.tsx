@@ -8,15 +8,24 @@ interface Props {
   game: MostLikelyState;
   frame: number;
   onAction: (action: string, payload?: Record<string, unknown>) => void;
+  onRequestUltraSpicy: (afterUnlock: () => void) => void;
 }
 
-const PACKS: { id: MostLikelyPack; label: string }[] = [
+const PACKS: { id: MostLikelyPack; label: string; lockedLabel?: string }[] = [
   { id: 'mix', label: '🎲 Mix' },
   { id: 'chill', label: '😎 Chill' },
-  { id: 'naughty', label: '🔥 Naughty / Spicy' }
+  { id: 'spicy', label: '🔥 Spicy' },
+  { id: 'movies', label: '🎬 Famous Movies' },
+  { id: 'ultra-spicy', label: '🔞 Ultra Spicy', lockedLabel: '🔒 Ultra Spicy (18+)' }
 ];
 
-export function MostLikelyGame({ snapshot, game, frame, onAction }: Props) {
+export function MostLikelyGame({
+  snapshot,
+  game,
+  frame,
+  onAction,
+  onRequestUltraSpicy
+}: Props) {
   const [customText, setCustomText] = useState('');
   const [showAddForm, setShowAddForm] = useState(false);
 
@@ -28,6 +37,15 @@ export function MostLikelyGame({ snapshot, game, frame, onAction }: Props) {
     Object.values(game.tallies).reduce((acc, n) => acc + n, 0)
   );
 
+  const selectPack = (packId: MostLikelyPack) => {
+    playFoley('pop');
+    if (packId === 'ultra-spicy' && !snapshot.ultraSpicyUnlocked) {
+      onRequestUltraSpicy(() => onAction('set_pack', { pack: 'ultra-spicy' }));
+      return;
+    }
+    onAction('set_pack', { pack: packId });
+  };
+
   const submitCustom = (playNow: boolean, e?: FormEvent) => {
     e?.preventDefault();
     const clean = customText.trim();
@@ -38,24 +56,36 @@ export function MostLikelyGame({ snapshot, game, frame, onAction }: Props) {
     setShowAddForm(false);
   };
 
+  const cardBg =
+    game.tag === 'ultra-spicy'
+      ? '#ff9885'
+      : game.tag === 'spicy'
+        ? '#ffb399'
+        : game.tag === 'movies'
+          ? '#ffd97d'
+          : 'var(--card-mostlikely)';
+
   return (
     <div className="game-stage-card anim-pop-in">
-      {/* Top Bar: Pack Switcher + Add Question Trigger */}
+      {/* Top Bar: Pack Switcher + Add Question */}
       <div className="game-stage-header" style={{ marginBottom: 14 }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-          {PACKS.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              className={`btn btn-sm ${game.pack === p.id ? 'btn-orange' : 'btn-dark'}`}
-              onClick={() => {
-                playFoley('pop');
-                onAction('set_pack', { pack: p.id });
-              }}
-            >
-              {p.label}
-            </button>
-          ))}
+          {PACKS.map((p) => {
+            const isUltra = p.id === 'ultra-spicy';
+            const label =
+              isUltra && !snapshot.ultraSpicyUnlocked ? p.lockedLabel : p.label;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                id={`ml-pack-${p.id}`}
+                className={`btn btn-sm ${game.pack === p.id ? 'btn-orange' : 'btn-dark'}`}
+                onClick={() => selectPack(p.id)}
+              >
+                {label}
+              </button>
+            );
+          })}
         </div>
 
         <button
@@ -72,7 +102,7 @@ export function MostLikelyGame({ snapshot, game, frame, onAction }: Props) {
         </button>
       </div>
 
-      {/* Optional Add Your Own Question Drawer */}
+      {/* Add Your Own Question Drawer */}
       {showAddForm && (
         <form
           onSubmit={(e) => submitCustom(true, e)}
@@ -113,13 +143,17 @@ export function MostLikelyGame({ snapshot, game, frame, onAction }: Props) {
         style={{
           padding: '22px 20px',
           marginBottom: 18,
-          background: game.isSpicy ? '#ffb399' : 'var(--card-mostlikely)',
+          background: cardBg,
           textAlign: 'center'
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
           <span className="tag-chip">Round {game.roundNumber}</span>
-          {game.isSpicy && <span className="tag-chip tag-chip-new">🔥 SPICY</span>}
+          {game.tag === 'ultra-spicy' && (
+            <span className="tag-chip tag-chip-new">🔞 18+ ULTRA SPICY</span>
+          )}
+          {game.tag === 'spicy' && <span className="tag-chip tag-chip-new">🔥 SPICY</span>}
+          {game.tag === 'movies' && <span className="tag-chip">🎬 FAMOUS MOVIES</span>}
           {game.addedBy && <span className="tag-chip">✍️ Added by {game.addedBy}</span>}
         </div>
         <h1

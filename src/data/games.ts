@@ -20,15 +20,16 @@ export const GAMES_CATALOG: GameMeta[] = [
   {
     id: 'most-likely',
     name: 'Most Likely',
-    tagline: 'Chill or Naughty party prompts — vote in secret and crown a friend.',
+    tagline: 'Chill, Spicy, Famous Movies & locked 18+ Ultra Spicy prompts — vote and crown a friend.',
     minPlayers: 2,
     maxPlayers: 12,
     cardColorVar: 'var(--card-mostlikely)',
-    badge: 'Spicy 🔥',
+    badge: 'Ultra Spicy 🔞',
     steps: [
       {
         title: 'Pick Your Vibe',
-        description: 'Switch anytime between Chill, Naughty 🔥, or Mix — or add your own custom questions.'
+        description:
+          'Switch between Chill, Spicy, Famous Movies, or unlock 18+ Ultra Spicy with the passcode — or add your own questions.'
       },
       {
         title: 'Vote in Secret',
@@ -43,7 +44,7 @@ export const GAMES_CATALOG: GameMeta[] = [
   {
     id: 'impostor',
     name: 'Impostor',
-    tagline: 'Everyone gets the secret word — except one faker trying to blend in.',
+    tagline: 'Everyone gets the secret word — except one faker. Includes Movies, Spicy & Ultra Spicy.',
     minPlayers: 3,
     maxPlayers: 12,
     cardColorVar: 'var(--card-impostor)',
@@ -66,7 +67,7 @@ export const GAMES_CATALOG: GameMeta[] = [
   {
     id: 'tilt-it',
     name: 'Tilt It',
-    tagline: 'Fast 60-second guessing — tilt your phone or tap Got It & Skip.',
+    tagline: 'Fast 60-second guessing with Mix, Movies, Spicy & Ultra Spicy decks — tilt or tap.',
     minPlayers: 2,
     maxPlayers: 12,
     cardColorVar: 'var(--card-tilt)',
@@ -89,15 +90,16 @@ export const GAMES_CATALOG: GameMeta[] = [
   {
     id: 'who-am-i',
     name: 'Who am I?',
-    tagline: 'See every friend’s secret character on their forehead — just not your own.',
+    tagline: 'Let the computer generate forehead names or let the host type them while a random friend names the host.',
     minPlayers: 2,
     maxPlayers: 12,
     cardColorVar: 'var(--card-whoami)',
-    badge: 'Fun',
+    badge: 'Custom Names',
     steps: [
       {
-        title: 'Check the Board',
-        description: 'Everyone gets a famous character pinned to their card — yours is hidden as ???.'
+        title: 'Pick Computer or Host Names',
+        description:
+          'Generate famous characters automatically, or let the starter type everyone’s name while a random friend types the starter’s.'
       },
       {
         title: 'Ask or Drop Clues',

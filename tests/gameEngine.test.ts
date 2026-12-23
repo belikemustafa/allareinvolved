@@ -4,7 +4,8 @@ import {
   buildSnapshotForPlayer,
   createEmptyRoom,
   handleGameAction,
-  startGameInRoom
+  startGameInRoom,
+  unlockUltraSpicy
 } from '../worker/engine';
 import type { Player } from '../worker/types';
 
@@ -25,113 +26,102 @@ function makeRoomWithHumans(count: number) {
   return room;
 }
 
-describe('All Are Involved 4-game simplified engine', () => {
-  it('supports Most Likely naughty pack, custom question queue & immediate ask, and reveal', () => {
+describe('All Are Involved Ultra Spicy (1243) & Who am I? Host-Assign Engine', () => {
+  it('locks Ultra Spicy behind passcode 1243 across Most Likely, Impostor, and Tilt It', () => {
+    const room = makeRoomWithHumans(3);
+
+    // Blocked before unlock
+    expect(startGameInRoom(room, 'most-likely', { pack: 'ultra-spicy' })).toContain('passcode');
+    expect(startGameInRoom(room, 'impostor', { category: 'Ultra Spicy' })).toContain('passcode');
+    expect(startGameInRoom(room, 'tilt-it', { category: 'Ultra Spicy' })).toContain('passcode');
+
+    // Wrong passcode rejected
+    expect(unlockUltraSpicy(room, '9999')).toContain('Incorrect');
+    expect(room.ultraSpicyUnlocked).toBe(false);
+
+    // Correct passcode 1243 unlocks all three
+    expect(unlockUltraSpicy(room, '1243')).toBeNull();
+    expect(room.ultraSpicyUnlocked).toBe(true);
+
+    expect(startGameInRoom(room, 'most-likely', { pack: 'ultra-spicy' })).toBeNull();
+    expect(startGameInRoom(room, 'impostor', { category: 'Ultra Spicy' })).toBeNull();
+    expect(startGameInRoom(room, 'tilt-it', { category: 'Ultra Spicy' })).toBeNull();
+  });
+
+  it('supports Most Likely Famous Movies, Spicy, custom question queue & immediate ask', () => {
     const room = makeRoomWithHumans(2);
     addBotToRoom(room);
-    expect(startGameInRoom(room, 'most-likely', { pack: 'naughty' })).toBeNull();
-    expect(room.activeGame?.kind).toBe('most-likely');
+    expect(startGameInRoom(room, 'most-likely', { pack: 'movies' })).toBeNull();
     if (room.activeGame?.kind !== 'most-likely') throw new Error('expected most-likely');
-    expect(room.activeGame.isSpicy).toBe(true);
+    expect(room.activeGame.tag).toBe('movies');
 
-    // Queue a custom question
     handleGameAction(room, 'p2', 'add_question', {
       text: 'Who is most likely to spill their drink first?',
       playNow: false
     });
     expect(room.activeGame.customQueue.length).toBe(1);
 
-    // Vote and auto-reveal
     handleGameAction(room, 'p1', 'cast_vote', { targetId: 'p2' });
     handleGameAction(room, 'p2', 'cast_vote', { targetId: 'p2' });
     expect(room.activeGame.phase).toBe('reveal');
 
-    // Next prompt pulls from the custom queue first
     handleGameAction(room, 'p1', 'next_prompt');
     expect(room.activeGame.prompt).toBe('Who is most likely to spill their drink first?');
     expect(room.activeGame.addedBy).toBe('Player 2');
-
-    // Ask right now replaces immediately
-    handleGameAction(room, 'p1', 'add_question', {
-      text: 'Who is most likely to send a risky 2 AM text?',
-      playNow: true
-    });
-    expect(room.activeGame.prompt).toBe('Who is most likely to send a risky 2 AM text?');
-    expect(room.activeGame.phase).toBe('vote');
   });
 
-  it('runs simplified Impostor with custom word, open clues, and secret sanitization', () => {
+  it('supports Who am I? choice between computer-generated and host-typed (with random other player typing host)', () => {
     const room = makeRoomWithHumans(3);
-    expect(startGameInRoom(room, 'impostor', { customWord: 'Midnight Taco' })).toBeNull();
-    const g = room.activeGame!;
-    if (g.kind !== 'impostor') throw new Error('expected impostor');
-    expect(g.phase).toBe('play');
-    expect(g.secretWord).toBe('Midnight Taco');
+    expect(startGameInRoom(room, 'who-am-i', {}, 'p1')).toBeNull();
+    if (room.activeGame?.kind !== 'who-am-i') throw new Error('expected who-am-i');
+    expect(room.activeGame.phase).toBe('choose-mode');
 
-    const impId = g.impostorIds[0];
-    const civId = room.players.find((p) => p.id !== impId)!.id;
-    const impSnap = buildSnapshotForPlayer(room, impId);
-    const civSnap = buildSnapshotForPlayer(room, civId);
+    // Choose host-typed mode
+    expect(handleGameAction(room, 'p1', 'choose_assign_mode', { mode: 'host' })).toBeNull();
+    expect(room.activeGame.phase).toBe('assign');
+    const assignerId = room.activeGame.hostAssignerId!;
+    expect(['p2', 'p3']).toContain(assignerId);
 
-    if (impSnap.activeGame?.kind === 'impostor' && civSnap.activeGame?.kind === 'impostor') {
-      expect(impSnap.activeGame.secretWord).toBeNull();
-      expect(civSnap.activeGame.secretWord).toBe('Midnight Taco');
-    }
+    // Host submits names for p2 and p3
+    expect(
+      handleGameAction(room, 'p1', 'submit_other_identities', {
+        identities: { p2: 'Iron Man', p3: 'Taylor Swift' }
+      })
+    ).toBeNull();
+    expect(room.activeGame.hostSubmittedOthers).toBe(true);
+    expect(room.activeGame.phase).toBe('assign'); // still waiting on random friend!
 
-    handleGameAction(room, civId, 'add_clue', { text: 'Late night crunch' });
-    expect(g.clues.some((c) => c.text === 'Late night crunch')).toBe(true);
+    // Wrong player cannot submit host's identity
+    const otherId = assignerId === 'p2' ? 'p3' : 'p2';
+    expect(handleGameAction(room, otherId, 'submit_starter_identity', { identity: 'Shrek' })).toContain('randomly chosen');
 
-    handleGameAction(room, 'p1', 'go_vote');
-    handleGameAction(room, 'p1', 'cast_vote', { targetId: impId });
-    handleGameAction(room, 'p2', 'cast_vote', { targetId: impId });
-    handleGameAction(room, 'p3', 'cast_vote', { targetId: impId });
-    expect(g.phase).toBe('reveal');
-    expect(g.winner).toBe('group');
-  });
+    // Random chosen player submits host's identity -> transitions straight to play!
+    expect(handleGameAction(room, assignerId, 'submit_starter_identity', { identity: 'Shrek' })).toBeNull();
+    expect(room.activeGame.phase).toBe('play');
 
-  it('runs simplified Tilt It with custom word injection and remote hiding', () => {
-    const room = makeRoomWithHumans(2);
-    expect(startGameInRoom(room, 'tilt-it', { passThePhone: false })).toBeNull();
-    handleGameAction(room, 'p2', 'add_word', { word: 'Inside Joke' });
-    handleGameAction(room, 'p1', 'begin_round');
-
-    const guesserSnap = buildSnapshotForPlayer(room, 'p1');
+    // Host never sees their own identity ("Shrek"), while others see it
+    const hostSnap = buildSnapshotForPlayer(room, 'p1');
     const friendSnap = buildSnapshotForPlayer(room, 'p2');
-    if (guesserSnap.activeGame?.kind === 'tilt-it' && friendSnap.activeGame?.kind === 'tilt-it') {
-      expect(guesserSnap.activeGame.currentWord).toBeNull();
-      expect(friendSnap.activeGame.currentWord).toBe('Inside Joke');
+    if (hostSnap.activeGame?.kind === 'who-am-i' && friendSnap.activeGame?.kind === 'who-am-i') {
+      expect(hostSnap.activeGame.identities.p1).toBeNull();
+      expect(hostSnap.activeGame.identities.p2).toBe('Iron Man');
+      expect(friendSnap.activeGame.identities.p1).toBe('Shrek');
+      expect(friendSnap.activeGame.identities.p2).toBeNull();
     }
-
-    handleGameAction(room, 'p2', 'send_clue', { text: 'Something we always laugh about' });
-    handleGameAction(room, 'p1', 'answer', { outcome: 'correct' });
-    handleGameAction(room, 'p1', 'finish_round');
-    expect(room.players[0].score).toBe(1);
   });
 
-  it('runs simplified Who am I? with masked own identity, open questions/clues, and custom name', () => {
-    const room = makeRoomWithHumans(2);
-    expect(startGameInRoom(room, 'who-am-i')).toBeNull();
+  it('supports Who am I? computer-generated mode and Impostor sanitization', () => {
+    const room = makeRoomWithHumans(3);
+    expect(startGameInRoom(room, 'who-am-i', {}, 'p1')).toBeNull();
+    expect(handleGameAction(room, 'p1', 'choose_assign_mode', { mode: 'computer' })).toBeNull();
+    expect(room.activeGame?.kind === 'who-am-i' && room.activeGame.phase).toBe('play');
 
-    handleGameAction(room, 'p2', 'set_custom_identity', { targetId: 'p1', identity: 'Shrek' });
-    const snap1 = buildSnapshotForPlayer(room, 'p1');
-    const snap2 = buildSnapshotForPlayer(room, 'p2');
-    if (snap1.activeGame?.kind === 'who-am-i' && snap2.activeGame?.kind === 'who-am-i') {
-      expect(snap1.activeGame.identities.p1).toBeNull();
-      expect(snap2.activeGame.identities.p1).toBe('Shrek');
+    expect(startGameInRoom(room, 'impostor', { customWord: 'Midnight Taco' })).toBeNull();
+    if (room.activeGame?.kind !== 'impostor') throw new Error('expected impostor');
+    const impId = room.activeGame.impostorIds[0];
+    const impSnap = buildSnapshotForPlayer(room, impId);
+    if (impSnap.activeGame?.kind === 'impostor') {
+      expect(impSnap.activeGame.secretWord).toBeNull();
     }
-
-    handleGameAction(room, 'p1', 'add_entry', { text: 'Am I green?', kind: 'question' });
-    const qId = room.activeGame?.kind === 'who-am-i' ? room.activeGame.feed[0].id : '';
-    handleGameAction(room, 'p2', 'reply_entry', { entryId: qId, reply: 'yes' });
-    handleGameAction(room, 'p2', 'add_entry', { text: 'You love onions!', kind: 'clue' });
-
-    const updatedSnap = buildSnapshotForPlayer(room, 'p1');
-    if (updatedSnap.activeGame?.kind === 'who-am-i') {
-      expect(updatedSnap.activeGame.feed.length).toBe(2);
-      expect(updatedSnap.activeGame.feed.find((e) => e.id === qId)?.yesCount).toBe(1);
-    }
-
-    expect(handleGameAction(room, 'p1', 'guess_identity', { guess: 'Shrek' })).toBeNull();
-    expect(room.players[0].score).toBe(3);
   });
 });

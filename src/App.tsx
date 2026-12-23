@@ -6,6 +6,7 @@ import { isSoundEnabled, playFoley, setSoundEnabled, useSteppedFrame } from './u
 import { ConfettiCanvas } from './components/ConfettiCanvas';
 import { HowToPlayDialog } from './components/HowToPlayDialog';
 import { InviteDialog } from './components/InviteDialog';
+import { PasscodeDialog } from './components/PasscodeDialog';
 import { HomeView } from './components/HomeView';
 import { LobbyView } from './components/LobbyView';
 import { RoomChatDrawer } from './components/RoomChatDrawer';
@@ -22,6 +23,7 @@ export function App() {
   const [snapshot, setSnapshot] = useState<RoomSnapshot | null>(null);
   const [helpGame, setHelpGame] = useState<GameMeta | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [passcodeOpen, setPasscodeOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [reactions, setReactions] = useState<ReactionEvent[]>([]);
   const [confettiKey, setConfettiKey] = useState(0);
@@ -29,6 +31,7 @@ export function App() {
   const clientRef = useRef<RoomClient | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const lastPhaseRef = useRef<string>('');
+  const pendingUltraCallbackRef = useRef<(() => void) | null>(null);
 
   const frame = useSteppedFrame(8, !calmMotion);
 
@@ -157,6 +160,29 @@ export function App() {
   const sendGameAction = useCallback((action: string, payload?: Record<string, unknown>) => {
     clientRef.current?.send({ type: 'game_action', action, payload });
   }, []);
+
+  const handleRequestUltraSpicy = useCallback(
+    (afterUnlock: () => void) => {
+      if (snapshot?.ultraSpicyUnlocked) {
+        afterUnlock();
+        return;
+      }
+      pendingUltraCallbackRef.current = afterUnlock;
+      setPasscodeOpen(true);
+    },
+    [snapshot?.ultraSpicyUnlocked]
+  );
+
+  const handlePasscodeUnlocked = (passcode: string) => {
+    setPasscodeOpen(false);
+    clientRef.current?.send({ type: 'unlock_ultra_spicy', passcode });
+    const pending = pendingUltraCallbackRef.current;
+    pendingUltraCallbackRef.current = null;
+    if (pending) {
+      // Allow unlock message to process right ahead of mode switch on the same ordered WebSocket
+      window.setTimeout(() => pending(), 40);
+    }
+  };
 
   const me = snapshot?.players.find((p) => p.id === snapshot.yourPlayerId);
   const isHost = Boolean(me?.isHost);
@@ -300,6 +326,7 @@ export function App() {
                   game={snapshot.activeGame}
                   frame={frame}
                   onAction={sendGameAction}
+                  onRequestUltraSpicy={handleRequestUltraSpicy}
                 />
               )}
 
@@ -312,6 +339,7 @@ export function App() {
                   onNextRound={(options) =>
                     clientRef.current?.send({ type: 'start_game', gameId: 'impostor', options })
                   }
+                  onRequestUltraSpicy={handleRequestUltraSpicy}
                 />
               )}
 
@@ -321,6 +349,7 @@ export function App() {
                   game={snapshot.activeGame}
                   frame={frame}
                   onAction={sendGameAction}
+                  onRequestUltraSpicy={handleRequestUltraSpicy}
                 />
               )}
 
@@ -363,6 +392,14 @@ export function App() {
       </div>
 
       <HowToPlayDialog game={helpGame} onClose={() => setHelpGame(null)} frame={frame} />
+      <PasscodeDialog
+        open={passcodeOpen}
+        onClose={() => {
+          setPasscodeOpen(false);
+          pendingUltraCallbackRef.current = null;
+        }}
+        onUnlocked={handlePasscodeUnlocked}
+      />
       {snapshot && (
         <InviteDialog
           open={inviteOpen}

@@ -10,9 +10,17 @@ interface Props {
   frame: number;
   onAction: (action: string, payload?: Record<string, unknown>) => void;
   onNextRound: (options?: Record<string, unknown>) => void;
+  onRequestUltraSpicy: (afterUnlock: () => void) => void;
 }
 
-export function ImpostorGame({ snapshot, game, frame, onAction, onNextRound }: Props) {
+export function ImpostorGame({
+  snapshot,
+  game,
+  frame,
+  onAction,
+  onNextRound,
+  onRequestUltraSpicy
+}: Props) {
   const [peeking, setPeeking] = useState(false);
   const [clueText, setClueText] = useState('');
   const [customWord, setCustomWord] = useState('');
@@ -29,11 +37,37 @@ export function ImpostorGame({ snapshot, game, frame, onAction, onNextRound }: P
     setClueText('');
   };
 
+  const handleCategorySwitch = (cat: string) => {
+    playFoley('pop');
+    if (cat === 'Ultra Spicy' && !snapshot.ultraSpicyUnlocked) {
+      onRequestUltraSpicy(() => {
+        setPeeking(false);
+        setNextCat('Ultra Spicy');
+        onAction('switch_category', { category: 'Ultra Spicy' });
+      });
+      return;
+    }
+    setPeeking(false);
+    setNextCat(cat);
+    onAction('switch_category', { category: cat });
+  };
+
+  const catLabel = (cat: string) => {
+    if (cat === 'Ultra Spicy') {
+      return snapshot.ultraSpicyUnlocked ? '🔞 Ultra Spicy' : '🔒 Ultra Spicy';
+    }
+    if (cat === 'Spicy') return '🔥 Spicy';
+    if (cat === 'Movies') return '🎬 Movies';
+    return cat;
+  };
+
   return (
     <div className="game-stage-card anim-pop-in">
       <div className="game-stage-header">
         <div>
-          <span className="phase-badge">Impostor • {game.category}</span>
+          <span className="phase-badge">
+            Impostor • {game.category === 'Ultra Spicy' ? '🔞 Ultra Spicy' : game.category}
+          </span>
           <h1 style={{ margin: '8px 0 0', fontFamily: 'var(--font-display)', fontSize: '1.55rem' }}>
             {game.phase === 'play' && 'Peek Card & Drop Clues'}
             {game.phase === 'vote' && 'Vote Out the Impostor'}
@@ -55,7 +89,24 @@ export function ImpostorGame({ snapshot, game, frame, onAction, onNextRound }: P
         )}
       </div>
 
-      {/* PHASE 1: PLAY (NO READY GATE, NO TURN LOCK) */}
+      {/* Category Pills (including passcode-locked Ultra Spicy) */}
+      {isHost && game.phase === 'play' && (
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
+          {Object.keys(IMPOSTOR_DECKS).map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              id={`impostor-cat-${cat.toLowerCase().replace(/\s+/g, '-')}`}
+              className={`btn btn-sm ${game.category === cat ? 'btn-orange' : 'btn-dark'}`}
+              onClick={() => handleCategorySwitch(cat)}
+            >
+              {catLabel(cat)}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* PHASE 1: PLAY */}
       {game.phase === 'play' && (
         <div>
           <button
@@ -100,7 +151,6 @@ export function ImpostorGame({ snapshot, game, frame, onAction, onNextRound }: P
             )}
           </button>
 
-          {/* Open Add-a-Clue Box (anyone can post anytime!) */}
           <form onSubmit={addClue} style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
             <label htmlFor="impostor-clue-input" className="visually-hidden">
               Add a clue
@@ -195,16 +245,22 @@ export function ImpostorGame({ snapshot, game, frame, onAction, onNextRound }: P
           </div>
 
           {isHost && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxWidth: 440, margin: '0 auto' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxWidth: 480, margin: '0 auto' }}>
               <div style={{ display: 'flex', gap: 6, justifyContent: 'center', flexWrap: 'wrap' }}>
                 {Object.keys(IMPOSTOR_DECKS).map((cat) => (
                   <button
                     key={cat}
                     type="button"
                     className={`btn btn-sm ${nextCat === cat ? 'btn-orange' : 'btn-dark'}`}
-                    onClick={() => setNextCat(cat)}
+                    onClick={() => {
+                      if (cat === 'Ultra Spicy' && !snapshot.ultraSpicyUnlocked) {
+                        onRequestUltraSpicy(() => setNextCat('Ultra Spicy'));
+                        return;
+                      }
+                      setNextCat(cat);
+                    }}
                   >
-                    {cat === 'Spicy' ? '🔥 Spicy' : cat}
+                    {catLabel(cat)}
                   </button>
                 ))}
               </div>

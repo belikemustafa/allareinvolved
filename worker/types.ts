@@ -1,6 +1,6 @@
 export type GameId = 'most-likely' | 'impostor' | 'tilt-it' | 'who-am-i';
 
-export type MostLikelyPack = 'mix' | 'chill' | 'naughty';
+export type MostLikelyPack = 'mix' | 'chill' | 'spicy' | 'movies' | 'ultra-spicy';
 
 export type AvatarId =
   | 'cat'
@@ -51,7 +51,7 @@ export interface MostLikelyState {
   roundNumber: number;
   pack: MostLikelyPack;
   prompt: string;
-  isSpicy: boolean;
+  tag: 'chill' | 'spicy' | 'movies' | 'ultra-spicy';
   addedBy: string | null;
   customQueueCount: number;
   votes: Record<string, string>; // hidden until reveal
@@ -107,7 +107,12 @@ export interface WhoAmIEntry {
 
 export interface WhoAmIState {
   kind: 'who-am-i';
-  phase: 'play' | 'reveal';
+  phase: 'choose-mode' | 'assign' | 'play' | 'reveal';
+  assignMode: 'computer' | 'host';
+  starterId: string;
+  hostAssignerId: string | null; // random other player who types the starter's identity
+  hostSubmittedOthers: boolean;
+  hostIdentitySubmitted: boolean;
   identities: Record<string, string | null>; // own identity masked as null until solved/reveal
   feed: WhoAmIEntry[];
   solvedIds: string[];
@@ -124,6 +129,7 @@ export interface RoomSnapshot {
   targetPlayers: number;
   selectedGame: GameId;
   status: 'lobby' | 'playing';
+  ultraSpicyUnlocked: boolean;
   players: Player[];
   chat: ChatMessage[];
   activeGame: ActiveGameState | null;
@@ -142,6 +148,7 @@ export type ClientMessage =
       selectedGame?: GameId;
     }
   | { type: 'update_room'; targetPlayers?: number; selectedGame?: GameId }
+  | { type: 'unlock_ultra_spicy'; passcode: string }
   | { type: 'add_bot' }
   | { type: 'remove_bot'; botId: string }
   | { type: 'start_game'; gameId?: GameId; options?: Record<string, unknown> }

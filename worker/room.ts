@@ -4,6 +4,7 @@ import {
   createEmptyRoom,
   handleGameAction,
   startGameInRoom,
+  unlockUltraSpicy,
   type InternalRoom
 } from './engine';
 import type { ClientMessage, ReactionEvent, ServerMessage } from './types';
@@ -25,6 +26,9 @@ export class GameRoom implements DurableObject {
       const stored = await this.state.storage.get<InternalRoom>('room');
       this.room = stored ?? createEmptyRoom(roomCode);
       if (!this.room.roomCode) this.room.roomCode = roomCode;
+      if (typeof this.room.ultraSpicyUnlocked !== 'boolean') {
+        this.room.ultraSpicyUnlocked = false;
+      }
       // Guard older stored rooms referencing removed games
       const validGames = ['most-likely', 'impostor', 'tilt-it', 'who-am-i'];
       if (!validGames.includes(this.room.selectedGame)) {
@@ -205,12 +209,29 @@ export class GameRoom implements DurableObject {
         break;
       }
 
+      case 'unlock_ultra_spicy': {
+        const err = unlockUltraSpicy(room, parsed.passcode ?? '');
+        if (err) {
+          this.sendTo(ws, { type: 'error', message: err });
+          break;
+        }
+        await this.persist();
+        this.broadcastState();
+        this.broadcastMessage({ type: 'toast', text: '🔞 Ultra Spicy mode unlocked for this room!' });
+        break;
+      }
+
       case 'start_game': {
         if (!player.isHost) {
           this.sendTo(ws, { type: 'error', message: 'Only the host can start.' });
           break;
         }
-        const err = startGameInRoom(room, parsed.gameId ?? room.selectedGame, parsed.options ?? {});
+        const err = startGameInRoom(
+          room,
+          parsed.gameId ?? room.selectedGame,
+          parsed.options ?? {},
+          playerId
+        );
         if (err) {
           this.sendTo(ws, { type: 'error', message: err });
           break;

@@ -3,8 +3,11 @@ import {
   BOT_NAMES,
   IMPOSTOR_DECKS,
   MOST_LIKELY_CHILL,
-  MOST_LIKELY_NAUGHTY,
+  MOST_LIKELY_MOVIES,
+  MOST_LIKELY_SPICY,
+  MOST_LIKELY_ULTRA_SPICY,
   TILT_DECKS,
+  ULTRA_SPICY_PASSCODE,
   WHO_AM_I_IDENTITIES
 } from '../src/data/decks';
 import type {
@@ -27,7 +30,7 @@ export interface InternalMostLikely {
   roundNumber: number;
   pack: MostLikelyPack;
   prompt: string;
-  isSpicy: boolean;
+  tag: 'chill' | 'spicy' | 'movies' | 'ultra-spicy';
   addedBy: string | null;
   customQueue: { text: string; addedBy: string }[];
   usedPrompts: string[];
@@ -77,7 +80,12 @@ export interface InternalWhoAmIEntry {
 
 export interface InternalWhoAmI {
   kind: 'who-am-i';
-  phase: 'play' | 'reveal';
+  phase: 'choose-mode' | 'assign' | 'play' | 'reveal';
+  assignMode: 'computer' | 'host';
+  starterId: string;
+  hostAssignerId: string | null;
+  hostSubmittedOthers: boolean;
+  hostIdentitySubmitted: boolean;
   identities: Record<string, string>;
   feed: InternalWhoAmIEntry[];
   solvedIds: string[];
@@ -94,6 +102,7 @@ export interface InternalRoom {
   targetPlayers: number;
   selectedGame: GameId;
   status: 'lobby' | 'playing';
+  ultraSpicyUnlocked: boolean;
   players: Player[];
   chat: ChatMessage[];
   activeGame: InternalGameState | null;
@@ -106,11 +115,20 @@ export function createEmptyRoom(roomCode: string): InternalRoom {
     targetPlayers: 4,
     selectedGame: 'most-likely',
     status: 'lobby',
+    ultraSpicyUnlocked: false,
     players: [],
     chat: [],
     activeGame: null,
     roundCounter: 0
   };
+}
+
+export function unlockUltraSpicy(room: InternalRoom, passcode: string): string | null {
+  if (passcode.trim() !== ULTRA_SPICY_PASSCODE) {
+    return 'Incorrect passcode for Ultra Spicy mode.';
+  }
+  room.ultraSpicyUnlocked = true;
+  return null;
 }
 
 function pickRandom<T>(arr: readonly T[]): T {
@@ -163,22 +181,42 @@ export function addBotToRoom(room: InternalRoom): Player | null {
 function drawMostLikelyPrompt(
   pack: MostLikelyPack,
   usedPrompts: string[],
-  customQueue: { text: string; addedBy: string }[]
-): { prompt: string; isSpicy: boolean; addedBy: string | null } {
+  customQueue: { text: string; addedBy: string }[],
+  ultraUnlocked: boolean
+): { prompt: string; tag: InternalMostLikely['tag']; addedBy: string | null } {
   if (customQueue.length > 0) {
     const next = customQueue.shift()!;
-    return { prompt: next.text, isSpicy: pack === 'naughty', addedBy: next.addedBy };
+    const tag: InternalMostLikely['tag'] =
+      pack === 'ultra-spicy' && ultraUnlocked
+        ? 'ultra-spicy'
+        : pack === 'movies'
+          ? 'movies'
+          : pack === 'spicy'
+            ? 'spicy'
+            : 'chill';
+    return { prompt: next.text, tag, addedBy: next.addedBy };
   }
 
-  const pool =
-    pack === 'chill'
-      ? MOST_LIKELY_CHILL.map((p) => ({ text: p, spicy: false }))
-      : pack === 'naughty'
-        ? MOST_LIKELY_NAUGHTY.map((p) => ({ text: p, spicy: true }))
-        : [
-            ...MOST_LIKELY_CHILL.map((p) => ({ text: p, spicy: false })),
-            ...MOST_LIKELY_NAUGHTY.map((p) => ({ text: p, spicy: true }))
-          ];
+  let pool: { text: string; tag: InternalMostLikely['tag'] }[];
+  if (pack === 'chill') {
+    pool = MOST_LIKELY_CHILL.map((text) => ({ text, tag: 'chill' }));
+  } else if (pack === 'spicy') {
+    pool = MOST_LIKELY_SPICY.map((text) => ({ text, tag: 'spicy' }));
+  } else if (pack === 'movies') {
+    pool = MOST_LIKELY_MOVIES.map((text) => ({ text, tag: 'movies' }));
+  } else if (pack === 'ultra-spicy' && ultraUnlocked) {
+    pool = [
+      ...MOST_LIKELY_ULTRA_SPICY.map((text) => ({ text, tag: 'ultra-spicy' as const })),
+      ...MOST_LIKELY_SPICY.map((text) => ({ text, tag: 'spicy' as const })),
+      ...MOST_LIKELY_MOVIES.map((text) => ({ text, tag: 'movies' as const }))
+    ];
+  } else {
+    pool = [
+      ...MOST_LIKELY_CHILL.map((text) => ({ text, tag: 'chill' as const })),
+      ...MOST_LIKELY_SPICY.map((text) => ({ text, tag: 'spicy' as const })),
+      ...MOST_LIKELY_MOVIES.map((text) => ({ text, tag: 'movies' as const }))
+    ];
+  }
 
   const unused = pool.filter((item) => !usedPrompts.includes(item.text));
   const source = unused.length > 0 ? unused : pool;
@@ -186,7 +224,7 @@ function drawMostLikelyPrompt(
 
   const picked = pickRandom(source);
   usedPrompts.push(picked.text);
-  return { prompt: picked.text, isSpicy: picked.spicy, addedBy: null };
+  return { prompt: picked.text, tag: picked.tag, addedBy: null };
 }
 
 function fillMostLikelyBotVotes(room: InternalRoom, game: InternalMostLikely) {
@@ -282,7 +320,8 @@ function tallyImpostorVotes(room: InternalRoom, game: InternalImpostor) {
 export function startGameInRoom(
   room: InternalRoom,
   gameId: GameId,
-  options: Record<string, unknown> = {}
+  options: Record<string, unknown> = {},
+  starterPlayerId?: string
 ): string | null {
   room.selectedGame = gameId;
   room.roundCounter += 1;
@@ -294,10 +333,19 @@ export function startGameInRoom(
   switch (gameId) {
     case 'most-likely': {
       const prev = room.activeGame?.kind === 'most-likely' ? room.activeGame : null;
-      const pack: MostLikelyPack =
-        options.pack === 'chill' || options.pack === 'naughty' || options.pack === 'mix'
+      let pack: MostLikelyPack =
+        options.pack === 'chill' ||
+        options.pack === 'spicy' ||
+        options.pack === 'movies' ||
+        options.pack === 'ultra-spicy' ||
+        options.pack === 'mix'
           ? options.pack
           : prev?.pack ?? 'mix';
+
+      if (pack === 'ultra-spicy' && !room.ultraSpicyUnlocked) {
+        return 'Unlock Ultra Spicy with the passcode first!';
+      }
+
       const usedPrompts = prev ? [...prev.usedPrompts] : [];
       const customQueue = prev ? [...prev.customQueue] : [];
 
@@ -307,8 +355,12 @@ export function startGameInRoom(
           : null;
 
       const drawn = customPrompt
-        ? { prompt: customPrompt, isSpicy: pack === 'naughty', addedBy: 'Custom' }
-        : drawMostLikelyPrompt(pack, usedPrompts, customQueue);
+        ? {
+            prompt: customPrompt,
+            tag: (pack === 'ultra-spicy' ? 'ultra-spicy' : pack === 'movies' ? 'movies' : pack === 'spicy' ? 'spicy' : 'chill') as InternalMostLikely['tag'],
+            addedBy: 'Custom'
+          }
+        : drawMostLikelyPrompt(pack, usedPrompts, customQueue, room.ultraSpicyUnlocked);
 
       const game: InternalMostLikely = {
         kind: 'most-likely',
@@ -316,7 +368,7 @@ export function startGameInRoom(
         roundNumber: room.roundCounter,
         pack,
         prompt: drawn.prompt,
-        isSpicy: drawn.isSpicy,
+        tag: drawn.tag,
         addedBy: drawn.addedBy,
         customQueue,
         usedPrompts,
@@ -333,21 +385,24 @@ export function startGameInRoom(
       if (room.players.length < 3) {
         return 'Impostor needs at least 3 players — invite a friend or tap "+ Add Bot"!';
       }
-      const cat =
+      const requestedCat =
         typeof options.category === 'string' && IMPOSTOR_DECKS[options.category]
           ? options.category
           : 'Mix';
+      if (requestedCat === 'Ultra Spicy' && !room.ultraSpicyUnlocked) {
+        return 'Unlock Ultra Spicy with the passcode first!';
+      }
       const customWord =
         typeof options.customWord === 'string' && options.customWord.trim().length >= 2
           ? options.customWord.trim().slice(0, 48)
           : null;
-      const secretWord = customWord ?? pickRandom(IMPOSTOR_DECKS[cat]);
+      const secretWord = customWord ?? pickRandom(IMPOSTOR_DECKS[requestedCat]);
       const impostorId = pickRandom(room.players).id;
 
       const game: InternalImpostor = {
         kind: 'impostor',
         phase: 'play',
-        category: customWord ? 'Custom' : cat,
+        category: customWord ? 'Custom' : requestedCat,
         secretWord,
         impostorIds: [impostorId],
         roundNumber: room.roundCounter,
@@ -368,6 +423,9 @@ export function startGameInRoom(
         typeof options.category === 'string' && TILT_DECKS[options.category]
           ? options.category
           : prev?.category ?? 'Mix';
+      if (cat === 'Ultra Spicy' && !room.ultraSpicyUnlocked) {
+        return 'Unlock Ultra Spicy with the passcode first!';
+      }
       const duration =
         typeof options.roundDurationSec === 'number' && [30, 60].includes(options.roundDurationSec)
           ? options.roundDurationSec
@@ -399,15 +457,20 @@ export function startGameInRoom(
     }
 
     case 'who-am-i': {
-      const shuffled = shuffle(WHO_AM_I_IDENTITIES);
-      const identities: Record<string, string> = {};
-      room.players.forEach((p, idx) => {
-        identities[p.id] = shuffled[idx % shuffled.length];
-      });
+      const starter =
+        room.players.find((p) => p.id === starterPlayerId) ??
+        room.players.find((p) => p.isHost) ??
+        room.players[0];
+
       room.activeGame = {
         kind: 'who-am-i',
-        phase: 'play',
-        identities,
+        phase: 'choose-mode',
+        assignMode: 'computer',
+        starterId: starter.id,
+        hostAssignerId: null,
+        hostSubmittedOthers: false,
+        hostIdentitySubmitted: false,
+        identities: {},
         feed: [],
         solvedIds: []
       };
@@ -434,11 +497,27 @@ export function handleGameAction(
   if (game.kind === 'most-likely') {
     if (action === 'set_pack') {
       const pack = payload.pack;
-      if (pack !== 'chill' && pack !== 'naughty' && pack !== 'mix') return null;
+      if (
+        pack !== 'chill' &&
+        pack !== 'spicy' &&
+        pack !== 'movies' &&
+        pack !== 'ultra-spicy' &&
+        pack !== 'mix'
+      ) {
+        return null;
+      }
+      if (pack === 'ultra-spicy' && !room.ultraSpicyUnlocked) {
+        return 'Unlock Ultra Spicy with the passcode first!';
+      }
       game.pack = pack;
-      const drawn = drawMostLikelyPrompt(game.pack, game.usedPrompts, game.customQueue);
+      const drawn = drawMostLikelyPrompt(
+        game.pack,
+        game.usedPrompts,
+        game.customQueue,
+        room.ultraSpicyUnlocked
+      );
       game.prompt = drawn.prompt;
-      game.isSpicy = drawn.isSpicy;
+      game.tag = drawn.tag;
       game.addedBy = drawn.addedBy;
       game.votes = {};
       game.tallies = {};
@@ -455,7 +534,14 @@ export function handleGameAction(
       if (playNow) {
         game.roundNumber += 1;
         game.prompt = text;
-        game.isSpicy = game.pack === 'naughty';
+        game.tag =
+          game.pack === 'ultra-spicy'
+            ? 'ultra-spicy'
+            : game.pack === 'movies'
+              ? 'movies'
+              : game.pack === 'spicy'
+                ? 'spicy'
+                : 'chill';
         game.addedBy = actor.name;
         game.votes = {};
         game.tallies = {};
@@ -484,9 +570,14 @@ export function handleGameAction(
     }
     if (action === 'next_prompt') {
       game.roundNumber += 1;
-      const drawn = drawMostLikelyPrompt(game.pack, game.usedPrompts, game.customQueue);
+      const drawn = drawMostLikelyPrompt(
+        game.pack,
+        game.usedPrompts,
+        game.customQueue,
+        room.ultraSpicyUnlocked
+      );
       game.prompt = drawn.prompt;
-      game.isSpicy = drawn.isSpicy;
+      game.tag = drawn.tag;
       game.addedBy = drawn.addedBy;
       game.votes = {};
       game.tallies = {};
@@ -500,6 +591,25 @@ export function handleGameAction(
 
   /* ==================== 2. IMPOSTOR ==================== */
   if (game.kind === 'impostor') {
+    if (action === 'switch_category') {
+      const cat = typeof payload.category === 'string' && IMPOSTOR_DECKS[payload.category] ? payload.category : null;
+      if (!cat) return null;
+      if (cat === 'Ultra Spicy' && !room.ultraSpicyUnlocked) {
+        return 'Unlock Ultra Spicy with the passcode first!';
+      }
+      game.category = cat;
+      game.secretWord = pickRandom(IMPOSTOR_DECKS[cat]);
+      game.impostorIds = [pickRandom(room.players).id];
+      game.clues = [];
+      game.votes = {};
+      game.accusedId = null;
+      game.winner = null;
+      game.winReason = null;
+      game.phase = 'play';
+      game.roundNumber += 1;
+      fillImpostorBotClues(room, game);
+      return null;
+    }
     if (action === 'add_clue' && (game.phase === 'play' || game.phase === 'vote')) {
       const text = typeof payload.text === 'string' ? payload.text.trim() : '';
       if (!text) return 'Type a clue first!';
@@ -540,6 +650,9 @@ export function handleGameAction(
     const guesser = room.players[game.guesserIndex % room.players.length];
     if (action === 'update_settings' && game.phase === 'ready') {
       if (typeof payload.category === 'string' && TILT_DECKS[payload.category]) {
+        if (payload.category === 'Ultra Spicy' && !room.ultraSpicyUnlocked) {
+          return 'Unlock Ultra Spicy with the passcode first!';
+        }
         game.category = payload.category;
         game.deck = shuffle([...TILT_DECKS[payload.category], ...game.customWords]);
       }
@@ -616,6 +729,74 @@ export function handleGameAction(
 
   /* ==================== 4. WHO AM I? ==================== */
   if (game.kind === 'who-am-i') {
+    if (action === 'choose_assign_mode' && game.phase === 'choose-mode') {
+      if (playerId !== game.starterId && !actor.isHost) {
+        return 'Only the player who started the game picks the mode.';
+      }
+      const mode = payload.mode === 'host' ? 'host' : 'computer';
+      game.assignMode = mode;
+
+      if (mode === 'computer') {
+        const shuffled = shuffle(WHO_AM_I_IDENTITIES);
+        room.players.forEach((p, idx) => {
+          game.identities[p.id] = shuffled[idx % shuffled.length];
+        });
+        game.phase = 'play';
+        return null;
+      }
+
+      // Host types everyone else's head, and ONE random other player types the host's head!
+      const otherHumans = room.players.filter((p) => p.id !== game.starterId && !p.isBot);
+      const otherAll = room.players.filter((p) => p.id !== game.starterId);
+      const chosen = otherHumans.length > 0 ? pickRandom(otherHumans) : pickRandom(otherAll);
+      game.hostAssignerId = chosen?.id ?? null;
+      game.hostSubmittedOthers = false;
+      game.hostIdentitySubmitted = false;
+      game.identities = {};
+
+      // If the randomly picked assigner is a bot, auto-fill the starter's secret identity cleanly
+      if (chosen?.isBot) {
+        game.identities[game.starterId] = pickRandom(WHO_AM_I_IDENTITIES);
+        game.hostIdentitySubmitted = true;
+      }
+
+      game.phase = 'assign';
+      return null;
+    }
+
+    if (action === 'submit_other_identities' && game.phase === 'assign') {
+      if (playerId !== game.starterId && !actor.isHost) {
+        return 'Only the game starter assigns the other players!';
+      }
+      const map = payload.identities as Record<string, unknown> | undefined;
+      if (!map || typeof map !== 'object') return 'Enter names for each player!';
+      const others = room.players.filter((p) => p.id !== game.starterId);
+      for (const p of others) {
+        const val = typeof map[p.id] === 'string' ? (map[p.id] as string).trim().slice(0, 50) : '';
+        if (!val) return `Enter a name for ${p.name}!`;
+        game.identities[p.id] = val;
+      }
+      game.hostSubmittedOthers = true;
+      if (game.hostSubmittedOthers && game.hostIdentitySubmitted) {
+        game.phase = 'play';
+      }
+      return null;
+    }
+
+    if (action === 'submit_starter_identity' && game.phase === 'assign') {
+      if (playerId !== game.hostAssignerId) {
+        return 'Only the randomly chosen friend can assign the host!';
+      }
+      const identity = typeof payload.identity === 'string' ? payload.identity.trim().slice(0, 50) : '';
+      if (!identity) return 'Type a secret name for the host!';
+      game.identities[game.starterId] = identity;
+      game.hostIdentitySubmitted = true;
+      if (game.hostSubmittedOthers && game.hostIdentitySubmitted) {
+        game.phase = 'play';
+      }
+      return null;
+    }
+
     if (action === 'add_entry' && game.phase === 'play') {
       const text = typeof payload.text === 'string' ? payload.text.trim() : '';
       if (!text) return 'Type a question or clue!';
@@ -646,13 +827,6 @@ export function handleGameAction(
       const entry = game.feed.find((e) => e.id === entryId);
       if (!entry || entry.authorId === playerId) return null;
       entry.replies[playerId] = reply;
-      return null;
-    }
-    if (action === 'set_custom_identity' && game.phase === 'play') {
-      const targetId = typeof payload.targetId === 'string' ? payload.targetId : '';
-      const identity = typeof payload.identity === 'string' ? payload.identity.trim().slice(0, 50) : '';
-      if (!targetId || targetId === playerId || !identity) return 'Pick a friend and type a character!';
-      game.identities[targetId] = identity;
       return null;
     }
     if (action === 'guess_identity' && game.phase === 'play') {
@@ -706,7 +880,7 @@ export function buildSnapshotForPlayer(
           roundNumber: g.roundNumber,
           pack: g.pack,
           prompt: g.prompt,
-          isSpicy: g.isSpicy,
+          tag: g.tag,
           addedBy: g.addedBy,
           customQueueCount: g.customQueue.length,
           votes: revealed ? g.votes : {},
@@ -774,6 +948,11 @@ export function buildSnapshotForPlayer(
         sanitizedGame = {
           kind: 'who-am-i',
           phase: g.phase,
+          assignMode: g.assignMode,
+          starterId: g.starterId,
+          hostAssignerId: g.hostAssignerId,
+          hostSubmittedOthers: g.hostSubmittedOthers,
+          hostIdentitySubmitted: g.hostIdentitySubmitted,
           identities: masked,
           feed: g.feed.map((e) => {
             const vals = Object.values(e.replies);
@@ -800,6 +979,7 @@ export function buildSnapshotForPlayer(
     targetPlayers: room.targetPlayers,
     selectedGame: room.selectedGame,
     status: room.status,
+    ultraSpicyUnlocked: room.ultraSpicyUnlocked,
     players: room.players,
     chat: room.chat.slice(-40),
     activeGame: sanitizedGame,

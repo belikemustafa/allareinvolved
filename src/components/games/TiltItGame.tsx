@@ -9,9 +9,10 @@ interface Props {
   game: TiltItState;
   frame: number;
   onAction: (action: string, payload?: Record<string, unknown>) => void;
+  onRequestUltraSpicy: (afterUnlock: () => void) => void;
 }
 
-export function TiltItGame({ snapshot, game, frame, onAction }: Props) {
+export function TiltItGame({ snapshot, game, frame, onAction, onRequestUltraSpicy }: Props) {
   const [secondsLeft, setSecondsLeft] = useState(game.roundDurationSec);
   const [flash, setFlash] = useState<'correct' | 'skip' | null>(null);
   const [tiltOn, setTiltOn] = useState(false);
@@ -101,6 +102,15 @@ export function TiltItGame({ snapshot, game, frame, onAction }: Props) {
     }
   };
 
+  const selectCategory = (cat: string) => {
+    playFoley('pop');
+    if (cat === 'Ultra Spicy' && !snapshot.ultraSpicyUnlocked) {
+      onRequestUltraSpicy(() => onAction('update_settings', { category: 'Ultra Spicy' }));
+      return;
+    }
+    onAction('update_settings', { category: cat });
+  };
+
   const addCustomWord = (e: FormEvent) => {
     e.preventDefault();
     if (wordDraft.trim().length < 2) return;
@@ -117,11 +127,22 @@ export function TiltItGame({ snapshot, game, frame, onAction }: Props) {
     setClueDraft('');
   };
 
+  const catLabel = (cat: string) => {
+    if (cat === 'Ultra Spicy') {
+      return snapshot.ultraSpicyUnlocked ? '🔞 Ultra Spicy' : '🔒 Ultra Spicy';
+    }
+    if (cat === 'Spicy') return '🔥 Spicy';
+    if (cat === 'Movies') return '🎬 Movies';
+    return cat;
+  };
+
   return (
     <div className="game-stage-card anim-pop-in">
       <div className="game-stage-header">
         <div>
-          <span className="phase-badge">Tilt It • {game.category}</span>
+          <span className="phase-badge">
+            Tilt It • {game.category === 'Ultra Spicy' ? '🔞 Ultra Spicy' : game.category}
+          </span>
           <h1 style={{ margin: '8px 0 0', fontFamily: 'var(--font-display)', fontSize: '1.55rem' }}>
             {game.phase === 'ready' && `${guesser?.name ?? 'Player'}'s Turn`}
             {game.phase === 'playing' && (isGuesser ? 'Guess Fast!' : `Give Clues to ${guesser?.name}`)}
@@ -174,10 +195,11 @@ export function TiltItGame({ snapshot, game, frame, onAction }: Props) {
                 <button
                   key={cat}
                   type="button"
-                  className={`btn btn-sm ${game.category === cat ? 'btn-peach' : 'btn-dark'}`}
-                  onClick={() => onAction('update_settings', { category: cat })}
+                  id={`tilt-cat-${cat.toLowerCase().replace(/\s+/g, '-')}`}
+                  className={`btn btn-sm ${game.category === cat ? 'btn-orange' : 'btn-dark'}`}
+                  onClick={() => selectCategory(cat)}
                 >
-                  {cat === 'Spicy' ? '🔥 Spicy' : cat}
+                  {catLabel(cat)}
                 </button>
               ))}
               <button
@@ -215,7 +237,7 @@ export function TiltItGame({ snapshot, game, frame, onAction }: Props) {
               onChange={(e) => setWordDraft(e.target.value)}
               maxLength={48}
             />
-            <button type="submit" className="btn btn-dark" disabled={wordDraft.trim().length < 2}>
+            <button type="submit" className="btn btn-peach" disabled={wordDraft.trim().length < 2}>
               + Add Word
             </button>
           </form>

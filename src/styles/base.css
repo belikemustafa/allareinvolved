@@ -297,24 +297,31 @@ body::before {
   min-block-size: 46px;
   padding: 11px 14px;
   border-radius: var(--radius-sm);
-  border: 2px solid var(--border-strong);
-  background: #100e0d;
-  color: var(--text-primary);
+  border: 2px solid #d49b66;
+  background: #fff7ec;
+  color: var(--ink-dark);
   font-family: var(--font-body);
   font-size: 0.98rem;
-  font-weight: 600;
+  font-weight: 700;
+  box-shadow: inset 0 2px 0 rgba(20, 17, 15, 0.06);
   transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.field-input::placeholder,
+.field-textarea::placeholder {
+  color: #7d6755;
+  font-weight: 600;
 }
 
 .field-input:focus,
 .field-textarea:focus,
 .field-select:focus {
-  border-color: var(--peach-300);
-  background: #151210;
+  border-color: var(--orange-comic);
+  background: #ffffff;
 }
 
 .field-input-light {
-  background: #fff6ec;
+  background: #fffaf3;
   color: var(--ink-dark);
   border-color: var(--ink-dark);
 }
